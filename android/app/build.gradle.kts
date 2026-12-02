@@ -56,6 +56,18 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
+    lint {
+        // targetSdk = 28 is deliberate (see the comment in defaultConfig):
+        // the Ubuntu rootfs binaries must be exec'ed from /data/data, which
+        // Android 10+ SELinux blocks for apps targeting API 29+. The app is
+        // distributed as a direct APK / F-Droid build, not through Google
+        // Play, so the Play Store targetSdk rule does not apply — Termux
+        // ships the exact same way on F-Droid with targetSdk 28. Without
+        // this, `lintVitalRelease` fails the release build with
+        // ExpiredTargetSdkVersion.
+        disable += "ExpiredTargetSdkVersion"
+    }
 }
 
 kotlin {
