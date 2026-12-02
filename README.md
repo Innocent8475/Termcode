@@ -30,15 +30,20 @@ server need dart:io / FFI, so there is no web build.
   commits made here are byte-perfect and verified with real git.
 - Terminal: bash inside an Ubuntu 22.04 container (proot + loader bundled in
   the APK, rootfs downloaded on first open, ~26 MB). Your storage is mounted
-  at /sdcard, and the Ubuntu home itself is browsable in the app:
-  Open from → Ubuntu (app-private, other apps can't see it). Until Ubuntu is
-  installed the terminal shows the installer. The rootfs lives in the app's
-  internal storage (/data/data/<package>/files) — the shared Android/data
-  folder is noexec and case-insensitive, so proot can't run from there. To
-  keep executing binaries from internal storage the app targets API 28
-  (Android 10+ blocks that for API 29+ targets — the same reason Termux
-  targets 28); compileSdk stays current. On Android 6+ the storage permission
-  is the classic one-tap dialog; "All files access" remains as fallback.
+  at /shared, and the Ubuntu home itself is browsable in the app:
+  Open from → Ubuntu (app-private, other apps can't see it; symlinks show).
+  Until Ubuntu is installed the terminal shows the installer. The rootfs
+  lives in the app's internal storage (/data/data/<package>/files) — the
+  shared Android/data folder is noexec and case-insensitive, so proot can't
+  run from there. To keep executing binaries from internal storage the app
+  targets API 28 (Android 10+ blocks that for API 29+ targets — the same
+  reason Termux targets 28); compileSdk stays current. Storage access uses
+  "All files access" (the classic one-tap permission is the fallback on
+  Android 10-). Long terminal lines wrap whole words by default (word wrap
+  can be turned off in Settings → Terminal → Long lines).
+- The terminal font (family, weight, size), the editor font weight and the
+  code font are configurable in Settings; the terminal can follow the app's
+  monospace font or use any bundled code font.
 - Preview: local HTTP server + WebView for HTML/SVG/Markdown, reload on save,
   console, device widths.
 - JSON driven UI: `assets/config/app_config.json` (radii, sizes, spacing,

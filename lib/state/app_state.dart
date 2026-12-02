@@ -124,6 +124,7 @@ class AppState extends ChangeNotifier {
 
   void setSetting(String key, Object value) {
     settings.set(key, value);
+    _applyTermSetting(key, value);
     notifyListeners();
   }
 
@@ -332,9 +333,10 @@ class AppState extends ChangeNotifier {
   }
 
   /// Entries of [dir] (hidden filtered, sorted). Empty until [loadDir] finishes.
+  /// The Ubuntu container always shows everything — dotfiles included.
   List<FsEntry> children(String dir) {
     final raw = _dirs[dir] ?? const <FsEntry>[];
-    final showHidden = settings.b('showHidden');
+    final showHidden = settings.b('showHidden') || fs?.id == 'ubuntu';
     final l = raw.where((e) => showHidden || !e.isHidden).toList();
     final by = settings.s('sortBy');
     l.sort((a, b) {
@@ -789,9 +791,11 @@ class AppState extends ChangeNotifier {
   /// Creates a terminal session inside the Ubuntu container. Returns null
   /// while Ubuntu is not set up yet — the terminal drawer then shows the
   /// installer instead (terminal use is blocked until it is ready).
-  TermSession? newTerminal() {
+  Future<TermSession?> newTerminal() async {
     if (!ubuntu.ready) return null;
+    await ubuntu.ensureAndroidGroups();
     final t = TermSession('${++_termCounter}', label: 'bash');
+    t.terminal.wordWrapMode = settings.b('termWordWrap');
     t.start(
       argv: ubuntu.launchArgs(cwd: _termCwd),
       cwd: _termCwd,
@@ -803,6 +807,15 @@ class AppState extends ChangeNotifier {
     activeTerm = terms.length - 1;
     notifyListeners();
     return t;
+  }
+
+  /// Applies a change of a terminal setting to every live session.
+  void _applyTermSetting(String key, Object value) {
+    if (key == 'termWordWrap') {
+      for (final t in terms) {
+        t.terminal.wordWrapMode = value is bool && value;
+      }
+    }
   }
 
   /// Kills every session (Ubuntu reinstall wipes the rootfs under them).

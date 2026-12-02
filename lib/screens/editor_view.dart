@@ -7,6 +7,7 @@ import '../config/app_config.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
+import '../theme/editor_fonts.dart';
 import '../utils/editor_ops.dart';
 import '../utils/language.dart';
 import '../widgets/fs_icon.dart';
@@ -294,6 +295,7 @@ class _CodeAreaState extends State<_CodeArea> {
       style: CodeEditorStyle(
         fontSize: st.d('fontSize'),
         fontFamily: st.s('editorFont'),
+        fontWeight: fontWeightById(st.s('editorFontWeight')),
         fontHeight: st.d('lineHeight').clamp(1.0, 3.0).toDouble(),
         textColor: c.ink,
         backgroundColor: Colors.transparent,

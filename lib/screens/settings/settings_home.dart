@@ -87,6 +87,7 @@ class EditorSettingsPage extends StatelessWidget {
           style: TextStyle(
               fontFamily: AppText.mono,
               fontSize: st.d('fontSize'),
+              fontWeight: fontWeightById(st.s('editorFontWeight')),
               height: st.d('lineHeight'),
               color: c.ink),
         ),
@@ -97,6 +98,13 @@ class EditorSettingsPage extends StatelessWidget {
           title: 'Code font',
           value: editorFontById(st.s('editorFont')).label,
           onTap: () => pushPage(context, const EditorFontPage()),
+        ),
+        SChoice(
+          icon: IconsaxPlusBroken.text_italic,
+          title: 'Font weight',
+          options: const [('normal', 'Regular'), ('medium', 'Medium')],
+          selected: st.s('editorFontWeight'),
+          onChanged: (v) => s.setSetting('editorFontWeight', v),
         ),
         SSlider(
           icon: IconsaxPlusBroken.text,
@@ -265,7 +273,7 @@ class TerminalSettingsPage extends StatelessWidget {
           label: 'Ubuntu (proot)',
           footer: 'The terminal runs bash inside an Ubuntu 22.04 container '
               '(downloaded once, ~26 MB) in the app\'s private storage. '
-              'Android storage is mounted at /sdcard; the Ubuntu home is in '
+              'Android storage is mounted at /shared; the Ubuntu home is in '
               'the file browser under Open from → Ubuntu.',
           rows: [
             SInfo(
@@ -327,6 +335,21 @@ class TerminalSettingsPage extends StatelessWidget {
             onChanged: (v) => s.setSetting('termInProject', v)),
       ]),
       SGroup(label: 'Display', rows: [
+        SNav(
+          icon: IconsaxPlusBroken.text_block,
+          title: 'Font',
+          value: st.b('termUseAppFont')
+              ? 'App font (${editorFontById(AppText.mono).label})'
+              : editorFontById(st.s('termFont')).label,
+          onTap: () => pushPage(context, const TerminalFontPage()),
+        ),
+        SChoice(
+          icon: IconsaxPlusBroken.text_italic,
+          title: 'Font weight',
+          options: const [('normal', 'Regular'), ('medium', 'Medium')],
+          selected: st.s('termFontWeight'),
+          onChanged: (v) => s.setSetting('termFontWeight', v),
+        ),
         SSlider(
           icon: IconsaxPlusBroken.text,
           title: 'Font size',
@@ -336,6 +359,14 @@ class TerminalSettingsPage extends StatelessWidget {
           divisions: 20,
           format: (v) => '${v.toStringAsFixed(1)} pt',
           onChanged: (v) => s.setSetting('termFontSize', v),
+        ),
+        SChoice(
+          icon: IconsaxPlusBroken.textalign_left,
+          title: 'Long lines',
+          subtitle: 'Wrap whole words to the next line instead of splitting them',
+          options: const [('word', 'Word wrap'), ('char', 'Character wrap')],
+          selected: st.b('termWordWrap') ? 'word' : 'char',
+          onChanged: (v) => s.setSetting('termWordWrap', v == 'word'),
         ),
         SChoice(
           icon: IconsaxPlusBroken.layer,
@@ -568,6 +599,77 @@ class AboutPage extends StatelessWidget {
   }
 }
 
+// ---------------------------------------------------------- terminal font
+
+class TerminalFontPage extends StatelessWidget {
+  const TerminalFontPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final c = context.c;
+    final st = s.settings;
+    return SettingsScaffold(title: 'Terminal font', children: [
+      SGroup(
+        label: 'App font',
+        footer: 'The app font follows the monospace font configured for the '
+            'editor in the app config. Turn it off to pick any bundled font.',
+        rows: [
+          SToggle(
+            icon: IconsaxPlusBroken.mobile,
+            title: 'Use the app font',
+            subtitle: 'Follow the app-wide monospace font',
+            value: st.b('termUseAppFont'),
+            onChanged: (v) => s.setSetting('termUseAppFont', v),
+          ),
+        ],
+      ),
+      const SizedBox(height: 16),
+      for (final f in editorFonts)
+        Pressable(
+          scale: 0.99,
+          onTap: () {
+            s.setSetting('termFont', f.family);
+            s.setSetting('termUseAppFont', false);
+          },
+          builder: (_, _) {
+            final sel = !st.b('termUseAppFont') && st.s('termFont') == f.family;
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: context.rad('card'),
+                border: Border.all(color: sel ? c.ink : Colors.transparent, width: 1.4),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(f.label, style: AppText.bodyMedium.copyWith(color: c.ink))),
+                  if (sel) Icon(IconsaxPlusBroken.tick_circle, size: 22, color: c.ink),
+                ]),
+                Text(f.note, style: AppText.small.copyWith(color: c.muted)),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: c.neutral, borderRadius: context.rad('smallCard')),
+                  child: Text(
+                    'root@ubuntu:/shared# apt install git\n[sudo] password for root: ********',
+                    style: TextStyle(
+                        fontFamily: f.family,
+                        fontSize: st.d('termFontSize'),
+                        fontWeight: fontWeightById(st.s('termFontWeight')),
+                        height: 1.25,
+                        color: c.ink),
+                  ),
+                ),
+              ]),
+            );
+          },
+        ),
+    ]);
+  }
+}
+
 // ---------------------------------------------------------------- code font
 
 class EditorFontPage extends StatelessWidget {
@@ -605,14 +707,15 @@ class EditorFontPage extends StatelessWidget {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(color: c.neutral, borderRadius: context.rad('smallCard')),
-                  child: Text(
-                    "const x = [1, 2, 3].map((n) => n * 2); // => != <=\nif (a >= b && c) { return 0Oo1lI; }",
-                    style: TextStyle(
-                        fontFamily: f.family,
-                        fontSize: st.d('fontSize'),
-                        height: st.d('lineHeight'),
-                        color: c.ink),
-                  ),
+                      child: Text(
+                        "const x = [1, 2, 3].map((n) => n * 2); // => != <=\nif (a >= b && c) { return 0Oo1lI; }",
+                        style: TextStyle(
+                            fontFamily: f.family,
+                            fontSize: st.d('fontSize'),
+                            fontWeight: fontWeightById(st.s('editorFontWeight')),
+                            height: st.d('lineHeight'),
+                            color: c.ink),
+                      ),
                 ),
               ]),
             );

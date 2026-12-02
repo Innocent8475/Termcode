@@ -123,6 +123,7 @@ class UbuntuService extends ChangeNotifier {
       _setProgress('Finishing setup…');
       Directory('${AppPaths.root}/tmp').createSync(recursive: true);
       await _configure();
+      await ensureAndroidGroups();
 
       File(marker).writeAsStringSync(DateTime.now().toIso8601String());
       // keep the tarball around? It is ~26 MB; delete to save space.
@@ -289,25 +290,47 @@ case "$-" in *i*)
 
   // ------------------------------------------------------------- launching
 
+  /// Copies the bundled libtalloc to the path proot actually links against.
+  ///
+  /// libproot.so declares `NEEDED libtalloc.so.2` (SONAME), but jniLibs files
+  /// must be named `lib<x>.so`, so the file in the native library folder is
+  /// `libtalloc.so`. The app data dir is writable, so a copy under the real
+  /// name lives in `<app>/hostlibs` and LD_LIBRARY_PATH finds it — no
+  /// LD_PRELOAD needed. (LD_PRELOAD used to leak into the container, where
+  /// Ubuntu's glibc printed an "cannot be preloaded" error on every shell.)
+  void _ensureHostLibs() {
+    final native = _nativeDir;
+    if (native == null) return;
+    try {
+      final src = File('$native/libtalloc.so');
+      final dstDir = Directory('$_root/hostlibs');
+      dstDir.createSync(recursive: true);
+      final dst = File('${dstDir.path}/libtalloc.so.2');
+      if (!dst.existsSync() ||
+          dst.lengthSync() != (src.existsSync() ? src.lengthSync() : -1)) {
+        src.copySync(dst.path);
+      }
+    } catch (_) {}
+  }
+
   /// Builds the argv for flutter_pty to start Ubuntu bash via proot.
   /// [cwd] is the host directory to start in (mapped inside the container).
   List<String> launchArgs({String? cwd, Map<String, String> env = const {}}) {
+    // Android shared storage is reachable at /shared inside the container.
     final binds = [
       '-b', '/dev',
       '-b', '/proc',
       '-b', '/sys',
       '-b', '/system',
-      // shared storage appears twice: at its real path and as /sdcard
-      '-b', '/storage/emulated/0',
-      '-b', '/storage/emulated/0:/sdcard',
+      '-b', '/storage/emulated/0:/shared',
     ];
-    // start in the opened folder: shared storage maps to /sdcard, a folder
+    // start in the opened folder: shared storage maps to /shared, a folder
     // inside the rootfs maps to its own path within the container
     var workDir = '/root';
     if (cwd != null) {
       if (cwd.startsWith('/storage/emulated/0')) {
         final sub = cwd.substring('/storage/emulated/0'.length);
-        workDir = '/sdcard${sub.isEmpty ? '' : sub}';
+        workDir = '/shared${sub.isEmpty ? '' : sub}';
       } else if (cwd.startsWith(rootfs)) {
         final sub = cwd.substring(rootfs.length);
         workDir = sub.isEmpty ? '/' : sub;
@@ -335,21 +358,96 @@ case "$-" in *i*)
 
   /// Environment for the proot process itself.
   ///
-  /// libproot.so needs libtalloc.so.2 (SONAME), but jniLibs files must be
-  /// named `lib<x>.so`. LD_PRELOAD loads the file and registers it under its
-  /// real SONAME, which then satisfies that dependency.
+  /// libproot.so needs libtalloc.so.2 (SONAME); jniLibs files must be named
+  /// `lib<x>.so`, so [_ensureHostLibs] copies it under its real name into
+  /// the app's hostlibs dir and LD_LIBRARY_PATH finds it. If that copy
+  /// cannot be made, fall back to the LD_PRELOAD trick.
   Map<String, String> prootEnv() {
     final l32 = _loader32OrNull;
+    _ensureHostLibs();
+    final hostLibsOk =
+        File('$_root/hostlibs/libtalloc.so.2').existsSync();
     return {
       'PROOT_LOADER': _loader,
       'PROOT_LOADER_32': ?l32,
       'PROOT_NO_SECCOMP': '1',
       'PROOT_TMP_DIR': '${AppPaths.root}/tmp',
-      'LD_LIBRARY_PATH': '$_nativeDir:/system/lib64:/system/lib',
-      'LD_PRELOAD': '$_nativeDir/libtalloc.so',
+      'LD_LIBRARY_PATH': hostLibsOk
+          ? '$_root/hostlibs:$_nativeDir:/system/lib64:/system/lib'
+          : '$_nativeDir:/system/lib64:/system/lib',
+      if (!hostLibsOk) 'LD_PRELOAD': '$_nativeDir/libtalloc.so',
       'TMPDIR': '${AppPaths.root}/tmp',
       'PATH': '/system/bin:/system/xbin',
     };
+  }
+
+  // --------------------------------------------------------------- guest ids
+
+  /// Known Android group names (getent-style), kept readable in the guest.
+  static const _androidGroups = <int, String>{
+    3001: 'aid_bluetooth',
+    3002: 'aid_net_bt',
+    3003: 'aid_inet',
+    3004: 'aid_net_bw_acct',
+    3005: 'aid_net_bw_stats',
+    3006: 'aid_readproc',
+    3007: 'aid_wake_lock',
+    3008: 'aid_uinput',
+    3009: 'aid_net_admin',
+    3010: 'aid_net_raw',
+    9997: 'aid_everybody',
+    1013: 'aid_media',
+    1023: 'aid_media_rw',
+    1077: 'aid_ext_data_rw',
+    1078: 'aid_ext_obb_rw',
+  };
+
+  bool _groupsSynced = false;
+
+  /// Adds the app's Android group IDs to the container's /etc/group so bash
+  /// stops printing `groups: cannot find name for group ID …` on startup.
+  /// The Android process carries supplementary groups (inet, everybody, app
+  /// instance groups …) that the Ubuntu image knows nothing about.
+  Future<void> ensureAndroidGroups() async {
+    if (_groupsSynced || !ready) return;
+    _groupsSynced = true;
+    try {
+      final gids = <int>{};
+      for (final shell in const ['/system/bin/sh', '/bin/sh']) {
+        try {
+          final r = await Process.run(shell, ['-c', 'id -G']);
+          if (r.exitCode == 0) {
+            for (final t in (r.stdout as String).trim().split(RegExp(r'\s+'))) {
+              final g = int.tryParse(t);
+              if (g != null) gids.add(g);
+            }
+            break;
+          }
+        } catch (_) {}
+      }
+      if (gids.isEmpty) return;
+      final groupFile = File('$rootfs/etc/group');
+      var text = '';
+      if (groupFile.existsSync()) text = groupFile.readAsStringSync();
+      final known = <int>{};
+      for (final line in text.split('\n')) {
+        final parts = line.split(':');
+        if (parts.length >= 3) {
+          final g = int.tryParse(parts[2]);
+          if (g != null) known.add(g);
+        }
+      }
+      final buf = StringBuffer(text.endsWith('\n') || text.isEmpty ? '' : '\n');
+      for (final g in gids.where((g) => !known.contains(g))) {
+        final name = _androidGroups[g] ?? 'android_$g';
+        buf.write('$name:x:$g:\n');
+      }
+      if (buf.isNotEmpty) {
+        groupFile.writeAsStringSync(text + buf.toString(), flush: true);
+      }
+    } catch (_) {
+      _groupsSynced = false;
+    }
   }
 
   /// The welcome text shown once per terminal session.
@@ -358,12 +456,12 @@ case "$-" in *i*)
         'Android)\x1b[0m\r\n'
         '\r\n'
         'This is a real Ubuntu userland. Your Android storage is mounted at '
-        '\x1b[1m/sdcard\x1b[0m.\r\n'
+        '\x1b[1m/shared\x1b[0m.\r\n'
         'Your Ubuntu home is in the file browser: \x1b[1mOpen from → Ubuntu\x1b[0m.\r\n'
         'Useful commands:\r\n'
         '  \x1b[1mapt update && apt upgrade -y\x1b[0m   refresh packages\r\n'
         '  \x1b[1mapt install <package>\x1b[0m          install software (python3, nodejs, git…)\r\n'
-        '  \x1b[1mcd /sdcard\x1b[0m                    jump to Android storage\r\n'
+        '  \x1b[1mcd /shared\x1b[0m                    jump to Android storage\r\n'
         '  \x1b[1mexit\x1b[0m                          close this shell\r\n'
         '\r\n';
   }

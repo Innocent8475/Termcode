@@ -251,12 +251,14 @@ class SChoice extends StatelessWidget {
     super.key,
     required this.icon,
     required this.title,
+    this.subtitle,
     required this.options,
     required this.selected,
     required this.onChanged,
   });
   final IconData icon;
   final String title;
+  final String? subtitle;
   final List<(String, String)> options; // (value, label)
   final String selected;
   final ValueChanged<String> onChanged;
@@ -270,7 +272,15 @@ class SChoice extends StatelessWidget {
         Row(children: [
           Icon(icon, size: 24, color: c.ink),
           const SizedBox(width: 16),
-          Text(title, style: AppText.settingsItem.copyWith(color: c.ink)),
+          Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: AppText.settingsItem.copyWith(color: c.ink)),
+                  if (subtitle != null)
+                    Text(subtitle!, style: AppText.small.copyWith(color: c.muted)),
+                ]),
+          ),
         ]),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [

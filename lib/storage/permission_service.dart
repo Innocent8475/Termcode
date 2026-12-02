@@ -3,12 +3,11 @@ import 'package:permission_handler/permission_handler.dart';
 
 /// Storage access for the real internal storage (Android only).
 ///
-/// The app targets API 28 so the Ubuntu rootfs under /data/data can be
-/// executed (Android 10+ blocks that for API 29+ targets). With that legacy
-/// target the classic WRITE_EXTERNAL_STORAGE runtime permission still grants
-/// full shared-storage access on every Android version, so it is tried first
-/// (a single tap); "All files access" (MANAGE_EXTERNAL_STORAGE) remains the
-/// fallback on Android 11+.
+/// "All files access" (MANAGE_EXTERNAL_STORAGE) is the primary grant — it
+/// gives full read/write access through direct file paths on every Android
+/// version, which is what the file browser and the editor need. On Android 10
+/// and older, where that special grant does not exist, the classic
+/// WRITE_EXTERNAL_STORAGE runtime permission is used instead.
 class StoragePermission {
   static bool get needed =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -19,14 +18,15 @@ class StoragePermission {
         await Permission.storage.isGranted;
   }
 
-  /// Legacy storage dialog first, then the system "All files access" screen.
+  /// Opens the system "All files access" screen; legacy runtime permission
+  /// as the fallback for Android 10-.
   static Future<bool> request() async {
     if (!needed) return true;
-    final s = await Permission.storage.request();
-    if (s.isGranted) return true;
     final m = await Permission.manageExternalStorage.request();
     if (m.isGranted) return true;
-    if (s.isPermanentlyDenied && m.isPermanentlyDenied) {
+    final s = await Permission.storage.request();
+    if (s.isGranted) return true;
+    if (m.isPermanentlyDenied && s.isPermanentlyDenied) {
       await openAppSettings();
     }
     return granted();

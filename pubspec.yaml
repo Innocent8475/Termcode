@@ -17,11 +17,17 @@ dependencies:
   material_ui: ^1.10.0
   path_provider: ^2.1.5
   permission_handler: ^12.0.1
-  re_editor: ^0.10.0
+  # Vendored fork of re_editor 0.10.0 (packages/re_editor): adds a
+  # fontWeight field to CodeEditorStyle. Upstream has none.
+  re_editor:
+    path: packages/re_editor
   re_highlight: ^0.0.3
   shared_preferences: ^2.5.5
   webview_flutter: ^4.13.1
-  xterm: ^4.0.0
+  # Vendored fork of xterm 4.0.0 (packages/xterm): adds word wrap at word
+  # boundaries and a base font weight for the terminal. Upstream has neither.
+  xterm:
+    path: packages/xterm
 
 dev_dependencies:
   flutter_test:

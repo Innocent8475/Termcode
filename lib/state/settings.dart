@@ -17,6 +17,7 @@ class Settings {
     'darkThemeId': 'warm_dark',
     // editor
     'editorFont': 'JetBrainsMono',
+    'editorFontWeight': 'normal',
     'fontSize': 14.5,
     'lineHeight': 1.5,
     'tabSize': 2,
@@ -39,6 +40,10 @@ class Settings {
     'restoreSession': true,
     // terminal
     'termFontSize': 13.5,
+    'termUseAppFont': true,
+    'termFont': 'JetBrainsMono',
+    'termFontWeight': 'normal',
+    'termWordWrap': true,
     'termShell': '/system/bin/sh',
     'termInProject': true,
     'termScrollback': 1000,

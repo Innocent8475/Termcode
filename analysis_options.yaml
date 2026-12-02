@@ -2,6 +2,11 @@ analyzer:
   exclude:
     - build/**
     - android/**
+    # Vendored upstream packages (packages/xterm, packages/re_editor) carry
+    # their own upstream lint style; only the app sources are held to it.
+    # Their own analysis_options are stricter in places. Compilation of the
+    # forks is verified by the test suite.
+    - packages/**
 include: package:flutter_lints/flutter.yaml
 
 linter:

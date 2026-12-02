@@ -10,6 +10,7 @@ import '../terminal/terminal_theme.dart';
 import '../terminal/ubuntu_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
+import '../theme/editor_fonts.dart';
 import '../widgets/app_button.dart';
 import '../widgets/pressable.dart';
 import '../widgets/sheets.dart';
@@ -30,8 +31,12 @@ class _TerminalDrawerState extends State<TerminalDrawer> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final screenH = MediaQuery.sizeOf(context).height;
-    final full = screenH * app.terminalFraction;
+    // Height is a fraction of the space actually available for the panel —
+    // with the keyboard open that is less, so the drawer (and the extra keys
+    // row at its bottom) shrink instead of being cut off behind the keyboard.
+    final m = MediaQuery.of(context);
+    final availH = m.size.height - m.viewInsets.bottom - m.padding.top;
+    final full = availH * app.terminalFraction;
     return AnimatedContainer(
       duration: _dragging ? Duration.zero : context.cfg.motion('base'),
       curve: Curves.easeOutCubic,
@@ -44,7 +49,7 @@ class _TerminalDrawerState extends State<TerminalDrawer> {
         maxHeight: full,
         child: app.terminalOpen
             ? _Panel(
-                onDrag: (dy) => app.setTerminalFraction(app.terminalFraction - dy / screenH),
+                onDrag: (dy) => app.setTerminalFraction(app.terminalFraction - dy / availH),
                 onDragState: (v) => setState(() => _dragging = v),
               )
             : const SizedBox.shrink(),
@@ -167,7 +172,7 @@ class _PanelState extends State<_Panel> {
                         onTap: () => app.setActiveTerm(i),
                         onClose: () => app.closeTerminalTab(i),
                       ),
-                    _HBtn(IconsaxPlusBroken.add, 'New terminal', app.newTerminal),
+                    _HBtn(IconsaxPlusBroken.add, 'New terminal', () { app.newTerminal(); }),
                   ],
                 ),
               ),
@@ -191,16 +196,19 @@ class _PanelState extends State<_Panel> {
         Expanded(
           child: !ubuntu.ready
               ? _UbuntuInstaller(ubuntu: ubuntu)
-              : (cur == null
-                  ? const SizedBox.shrink()
-                  : TerminalView(
+                  : (cur == null
+                      ? const SizedBox.shrink()
+                      : TerminalView(
                       cur.terminal,
                       key: ObjectKey(cur),
                       controller: cur.controller,
                       theme: terminalThemeFor(c, dark),
                       textStyle: TerminalStyle(
                         fontSize: app.settings.d('termFontSize'),
-                        fontFamily: AppText.mono,
+                        fontFamily: app.settings.b('termUseAppFont')
+                            ? AppText.mono
+                            : editorFontById(app.settings.s('termFont')).family,
+                        fontWeight: fontWeightById(app.settings.s('termFontWeight')),
                         height: 1.25,
                       ),
                       padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
@@ -338,8 +346,16 @@ class _HBtn extends StatelessWidget {
         scale: 0.9,
         semanticLabel: label,
         onTap: onTap,
-        builder: (_, _) =>
-            SizedBox(width: 38, height: 38, child: Icon(icon, size: 20, color: context.c.icon)),
+        builder: (_, pressed) => Container(
+          width: 38,
+          height: 38,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: pressed ? context.c.neutralActive : context.c.neutral,
+            borderRadius: context.rad('smallElement'),
+          ),
+          child: Icon(icon, size: 20, color: context.c.icon),
+        ),
       );
 }
 

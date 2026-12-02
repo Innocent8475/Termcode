@@ -169,9 +169,11 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
   }
 
   List<FsEntry> get _visible {
+    // The Ubuntu container always shows everything, dotfiles included.
+    final forceAll = _source?.kind == SourceKind.ubuntu;
     final l = _entries.where((e) {
       if (!_files && !e.isDir) return false;
-      if (!_showHidden && e.isHidden) return false;
+      if (!forceAll && !_showHidden && e.isHidden) return false;
       if (_query.isNotEmpty && !e.name.toLowerCase().contains(_query.toLowerCase())) return false;
       return true;
     }).toList();

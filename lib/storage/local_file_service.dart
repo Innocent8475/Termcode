@@ -30,6 +30,16 @@ class LocalFileService implements FileService {
         final name = baseName(e.path);
         if (e is Directory) {
           out.add(FsEntry(path: e.path, name: name, isDir: true));
+        } else if (e is Link) {
+          // Symlinks must be visible too (Ubuntu is full of them). Broken
+          // links count as files: opening them fails with a clear message
+          // instead of silently hiding them.
+          final resolved = FileSystemEntity.typeSync(e.path);
+          out.add(FsEntry(
+            path: e.path,
+            name: name,
+            isDir: resolved == FileSystemEntityType.directory,
+          ));
         } else if (e is File) {
           int? size;
           DateTime? mod;
@@ -50,7 +60,8 @@ class LocalFileService implements FileService {
   String _friendly(FileSystemException e, String path) {
     final os = e.osError?.errorCode;
     if (os == 13 || os == 1) {
-      return 'Android does not let apps open this folder.';
+      return 'Android does not let apps write here — allow "All files '
+          'access" for TermCode in the system settings, then try again.';
     }
     if (os == 2) return 'This folder no longer exists.';
     return e.osError?.message ?? e.message;
