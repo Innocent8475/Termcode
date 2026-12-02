@@ -1,0 +1,368 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../config/app_paths.dart';
+
+/// States of the built-in Ubuntu (proot) container.
+enum UbuntuState { missing, installing, ready, failed }
+
+/// One-time setup + launcher for the Ubuntu rootfs that the terminal uses.
+///
+/// proot + loader (+ libtalloc, libandroid-shmem) ship inside the APK as
+/// jniLibs (extracted by the system, executable). The Ubuntu rootfs is
+/// downloaded on first use (~28 MB) and unpacked into the app folder.
+class UbuntuService extends ChangeNotifier {
+  UbuntuState state = UbuntuState.missing;
+  String progress = '';
+  double? progressValue;
+  String? error;
+
+  /// Architecture of the device (arm64 / arm / x86_64); set from the
+  /// platform channel at boot, defaults to arm64.
+  String abi = 'arm64';
+
+  static const _ubuntuVersion = '22.04';
+  static const _ubuntuBuild = '22.04-base';
+
+  String get _root => '${AppPaths.root}/ubuntu';
+  String get rootfs => '$_root/rootfs';
+  String get tools => '$_root/tools';
+  String get marker => '$_root/.ready';
+
+  /// Remote rootfs (per abi). Users can override via prefs 'ubuntuMirror'.
+  String get _rootfsUrl => 'https://cdimage.ubuntu.com/ubuntu-base/releases/'
+      '$_ubuntuVersion/release/ubuntu-base-$_ubuntuBuild-$abiUrl.tar.gz';
+
+  String get abiUrl => switch (abi) {
+        'arm64' => 'arm64',
+        'arm' => 'armhf',
+        _ => 'amd64',
+      };
+
+  bool get ready => File(marker).existsSync();
+
+  static final UbuntuService instance = UbuntuService();
+
+  /// Quick startup check without any IO on the UI thread.
+  void init({String? nativeLibraryDir, String? deviceAbi}) {
+    if (deviceAbi != null && deviceAbi.isNotEmpty) abi = deviceAbi;
+    _nativeDir = nativeLibraryDir;
+    if (ready) {
+      state = UbuntuState.ready;
+      notifyListeners();
+    }
+  }
+
+  String? _nativeDir;
+  String? get nativeDir => _nativeDir;
+
+  // ------------------------------------------------------------- file paths
+
+  /// Everything runs straight out of the APK's native library folder:
+  /// Android 10+ forbids executing files from app data, so nothing is copied
+  /// out. Renames that jniLibs forces (`lib<name>.so`) are undone with env:
+  ///   bin/proot        -> libproot.so          (executed directly)
+  ///   libexec/.../loader   -> libproot_loader.so     (PROOT_LOADER)
+  ///   libexec/.../loader32 -> libproot_loader32.so   (PROOT_LOADER_32)
+  String get _prootBin => '$_nativeDir/libproot.so';
+  String get _loader => '$_nativeDir/libproot_loader.so';
+  String get _loader32 => '$_nativeDir/libproot_loader32.so';
+  String get _downloadFile => '$_root/rootfs.tar.gz';
+
+  /// The bundled proot tools are present (jniLibs packaged + extracted).
+  bool get toolsPresent {
+    final native = _nativeDir;
+    if (native == null) return false;
+    return File(_prootBin).existsSync() && File(_loader).existsSync();
+  }
+
+  /// Which loader variant exists for this architecture (arm has no 32-bit one).
+  String? get _loader32OrNull => File(_loader32).existsSync() ? _loader32 : null;
+
+  // ------------------------------------------------------------- install
+
+  /// Full one-time install: download + extract rootfs. The proot binaries
+  /// stay in the APK's native library folder and are never copied out.
+  Future<bool> install() async {
+    if (state == UbuntuState.installing) return false;
+    state = UbuntuState.installing;
+    error = null;
+    _setProgress('Preparing…');
+    try {
+      if (!toolsPresent) {
+        throw 'proot binaries are missing from this build '
+            '(rebuild the APK so jniLibs are packaged).';
+      }
+      Directory(_root).createSync(recursive: true);
+
+      // download the rootfs (or reuse a previous download)
+      final tgz = File(_downloadFile);
+      if (!tgz.existsSync() || tgz.lengthSync() < 1024 * 1024) {
+        _setProgress('Downloading Ubuntu $_ubuntuVersion…');
+        await _download(_rootfsUrl, tgz);
+      }
+
+      _setProgress('Extracting Ubuntu…');
+      Directory(rootfs).createSync(recursive: true);
+      final ok = await _extractTarGz(tgz.path, rootfs);
+      if (!ok || !Directory('$rootfs/usr/bin').existsSync()) {
+        throw 'The Ubuntu image could not be unpacked.';
+      }
+
+      _setProgress('Finishing setup…');
+      Directory('${AppPaths.root}/tmp').createSync(recursive: true);
+      await _configure();
+
+      File(marker).writeAsStringSync(DateTime.now().toIso8601String());
+      // keep the tarball around? It is 28 MB; delete to save space.
+      if (tgz.existsSync()) tgz.deleteSync();
+      state = UbuntuState.ready;
+      _setProgress('Ready');
+      notifyListeners();
+      return true;
+    } catch (e) {
+      state = UbuntuState.failed;
+      error = e.toString();
+      _setProgress('');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  void _setProgress(String s) {
+    progress = s;
+    notifyListeners();
+  }
+
+  Future<void> _download(String url, File dest) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
+    try {
+      final req = await client.getUrl(Uri.parse(url));
+      req.headers.set('User-Agent', 'TermCode/1.0');
+      final res = await req.close();
+      if (res.statusCode != 200) {
+        throw 'Download failed (HTTP ${res.statusCode}).';
+      }
+      final total = res.contentLength > 0 ? res.contentLength : 27660560;
+      final sink = dest.openSync(mode: FileMode.write);
+      var got = 0;
+      try {
+        await for (final chunk in res) {
+          sink.writeFromSync(chunk);
+          got += chunk.length;
+          progressValue = got / total;
+          progress = 'Downloading Ubuntu… ${(got / 1048576).toStringAsFixed(1)} MB';
+          notifyListeners();
+        }
+      } finally {
+        sink.flushSync();
+        sink.closeSync();
+      }
+      progressValue = null;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Native tar first (fast, keeps symlinks + exec bits), Dart fallback.
+  Future<bool> _extractTarGz(String tgz, String dest) async {
+    for (final shell in const ['/system/bin/sh', '/bin/sh']) {
+      try {
+        final r = await Process.run(
+            shell, ['-c', 'tar -xzf "\$1" -C "\$2"', 'tar', tgz, dest]);
+        if (r.exitCode == 0 && Directory('$dest/usr/bin').existsSync()) {
+          return true;
+        }
+      } catch (_) {}
+    }
+    // pure Dart fallback (symlinks may materialise as files on some devices)
+    try {
+      final bytes = File(tgz).readAsBytesSync();
+      final tarBytes = GZipCodec().decode(bytes);
+      var pos = 0;
+      while (pos + 512 <= tarBytes.length) {
+        final header = tarBytes.sublist(pos, pos + 512);
+        if (header.every((b) => b == 0)) break;
+        var name = _tarString(header, 0, 100);
+        final prefix = _tarString(header, 345, 155);
+        if (prefix.isNotEmpty) name = '$prefix/$name';
+        final size = int.parse(_tarString(header, 124, 12).trim().isEmpty
+            ? '0'
+            : _tarString(header, 124, 12).trim(), radix: 8);
+        final type = header[156];
+        final link = _tarString(header, 157, 100);
+        final mode = int.tryParse(_tarString(header, 100, 8).trim(), radix: 8) ?? 0;
+        pos += 512;
+        final dataEnd = pos + size;
+        final path = '$dest/$name';
+        if (name.isEmpty) {
+          pos = dataEnd;
+          continue;
+        }
+        try {
+          if (type == 0x32 || type == 0x31) {
+            // '2' symlink / '1' hardlink
+            final l = Link(path);
+            if (FileSystemEntity.typeSync(path, followLinks: false) ==
+                FileSystemEntityType.notFound) {
+              l.createSync(link, recursive: false);
+            }
+          } else if (type == 0x35) {
+            // '5' directory
+            Directory(path).createSync(recursive: true);
+          } else {
+            // '0' / '\0' regular file (and anything else with data)
+            File(path).parent.createSync(recursive: true);
+            File(path).writeAsBytesSync(tarBytes.sublist(pos, dataEnd), flush: true);
+            if ((mode & 73) != 0) await _chmod(path, '755');
+          }
+        } catch (_) {}
+        pos = (dataEnd + 511) ~/ 512 * 512;
+      }
+      return Directory('$dest/usr/bin').existsSync();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  String _tarString(List<int> b, int start, int len) {
+    var end = start;
+    final stop = start + len;
+    while (end < stop && b[end] != 0) {
+      end++;
+    }
+    return utf8.decode(b.sublist(start, end), allowMalformed: true);
+  }
+
+  /// Shell chmod for the pure-Dart tar fallback (exec bits keep binaries
+  /// runnable inside the container).
+  Future<void> _chmod(String path, String mode) async {
+    try {
+      await Process.run(
+          '/system/bin/sh', ['-c', 'chmod $mode "\$1"', 'chmod', path]);
+    } catch (_) {}
+  }
+
+  /// DNS + shell niceties inside the container.
+  Future<void> _configure() async {
+    // resolv.conf: try the system DNS first, fall back to public resolvers.
+    var dns = 'nameserver 8.8.8.8\nnameserver 1.1.1.1\n';
+    try {
+      final r = await Process.run('/system/bin/sh', ['-c', 'getprop net.dns1']);
+      final out = (r.stdout as String).trim();
+      if (RegExp(r'^\d+\.\d+\.\d+\.\d+$').hasMatch(out)) {
+        dns = 'nameserver $out\nnameserver 8.8.8.8\n';
+      }
+    } catch (_) {}
+    try {
+      File('$rootfs/etc/resolv.conf').writeAsStringSync(dns);
+    } catch (_) {}
+
+    // a friendly prompt + handy aliases
+    const bashrc = r'''
+# TermCode Ubuntu prompt
+case "$-" in *i*)
+  PS1='\[\e[1;32m\]\u@ubuntu\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
+  alias ll='ls -alF'
+  alias la='ls -A'
+  alias l='ls -CF'
+  alias update='apt update && apt upgrade -y'
+;; esac
+''';
+    try {
+      File('$rootfs/root/.bashrc').writeAsStringSync(bashrc);
+      File('$rootfs/root/.profile').writeAsStringSync(
+          '[ -n "\$BASH_VERSION" ] && [ -f \$HOME/.bashrc ] && . \$HOME/.bashrc\n');
+    } catch (_) {}
+  }
+
+  // ------------------------------------------------------------- launching
+
+  /// Builds the argv for flutter_pty to start Ubuntu bash via proot.
+  /// [cwd] is the host directory to start in (mapped inside the container).
+  List<String> launchArgs({String? cwd, Map<String, String> env = const {}}) {
+    final binds = [
+      '-b', '/dev',
+      '-b', '/proc',
+      '-b', '/sys',
+      '-b', '/system',
+      // shared storage appears twice: at its real path and as /sdcard
+      '-b', '/storage/emulated/0',
+      '-b', '/storage/emulated/0:/sdcard',
+    ];
+    // start in the opened folder when it is in shared storage
+    var workDir = '/root';
+    if (cwd != null && cwd.startsWith('/storage/emulated/0')) {
+      final sub = cwd.substring('/storage/emulated/0'.length);
+      workDir = '/sdcard${sub.isEmpty ? '' : sub}';
+    }
+    return [
+      _prootBin,
+      '--kill-on-exit',
+      '-r', rootfs,
+      '-0',
+      '-w', workDir,
+      ...binds,
+      '/usr/bin/env',
+      '-i',
+      'HOME=/root',
+      'TERM=xterm-256color',
+      'COLORTERM=truecolor',
+      'LANG=C.UTF-8',
+      'PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+      ...env.entries.map((e) => '${e.key}=${e.value}'),
+      '/bin/bash',
+      '--login',
+    ];
+  }
+
+  /// Environment for the proot process itself.
+  ///
+  /// libproot.so needs libtalloc.so.2 (SONAME), but jniLibs files must be
+  /// named `lib<x>.so`. LD_PRELOAD loads the file and registers it under its
+  /// real SONAME, which then satisfies that dependency.
+  Map<String, String> prootEnv() {
+    final l32 = _loader32OrNull;
+    return {
+      'PROOT_LOADER': _loader,
+      'PROOT_LOADER_32': ?l32,
+      'PROOT_NO_SECCOMP': '1',
+      'PROOT_TMP_DIR': '${AppPaths.root}/tmp',
+      'LD_LIBRARY_PATH': '$_nativeDir:/system/lib64:/system/lib',
+      'LD_PRELOAD': '$_nativeDir/libtalloc.so',
+      'TMPDIR': '${AppPaths.root}/tmp',
+      'PATH': '/system/bin:/system/xbin',
+    };
+  }
+
+  /// The welcome text shown once per terminal session.
+  String get welcome {
+    return '\x1b[1;32mTermCode Ubuntu $_ubuntuVersion LTS\x1b[0m \x1b[2m(proot on '
+        'Android)\x1b[0m\r\n'
+        '\r\n'
+        'This is a real Ubuntu userland. Your Android storage is mounted at '
+        '\x1b[1m/sdcard\x1b[0m.\r\n'
+        'Useful commands:\r\n'
+        '  \x1b[1mapt update && apt upgrade -y\x1b[0m   refresh packages\r\n'
+        '  \x1b[1mapt install <package>\x1b[0m          install software (python3, nodejs, git…)\r\n'
+        '  \x1b[1mcd /sdcard\x1b[0m                    jump to Android storage\r\n'
+        '  \x1b[1mexit\x1b[0m                          close this shell\r\n'
+        '\r\n';
+  }
+
+  /// Wipes the container (used from settings).
+  Future<void> uninstall() async {
+    try {
+      if (Directory(_root).existsSync()) {
+        await Process.run(
+            '/system/bin/sh', ['-c', 'rm -rf "\$1"', 'rm', _root]);
+      }
+    } catch (_) {}
+    state = UbuntuState.missing;
+    progress = '';
+    error = null;
+    notifyListeners();
+  }
+}

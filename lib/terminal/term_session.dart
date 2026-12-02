@@ -1,0 +1,130 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_pty/flutter_pty.dart';
+import 'package:xterm/xterm.dart';
+
+import '../config/app_paths.dart';
+
+/// One real terminal: xterm.dart renders it, flutter_pty runs the shell on a
+/// PTY. On Android the shell is bash inside the proot Ubuntu container; the
+/// raw /system/bin/sh is the fallback.
+class TermSession extends ChangeNotifier {
+  TermSession(this.title, {this.label = 'sh'});
+
+  final String title;
+  final String label;
+  final Terminal terminal = Terminal(maxLines: 10000);
+  final TerminalController controller = TerminalController();
+  Pty? _pty;
+  bool ctrl = false;
+  bool alive = false;
+  int? exitCode;
+  DateTime? _syncSince;
+
+  static bool get supported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Starts [argv] (executable + arguments) on a PTY in [cwd].
+  void start({required List<String> argv, required String cwd, Map<String, String> env = const {}}) {
+    if (!supported) {
+      terminal.write('The terminal runs on the Android build.\r\n');
+      return;
+    }
+    try {
+      final home = AppPaths.available ? AppPaths.homeDir : cwd;
+      final pty = Pty.start(
+        argv.first,
+        arguments: argv.skip(1).toList(),
+        workingDirectory: Directory(cwd).existsSync() ? cwd : home,
+        columns: terminal.viewWidth,
+        rows: terminal.viewHeight,
+        environment: {
+          'TERM': 'xterm-256color',
+          'COLORTERM': 'truecolor',
+          'HOME': home,
+          'LANG': 'en_US.UTF-8',
+          'PATH': '/system/bin:/system/xbin:/vendor/bin:${Platform.environment['PATH'] ?? ''}',
+          ...env,
+        },
+      );
+      _pty = pty;
+      alive = true;
+      pty.output
+          .cast<List<int>>()
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .listen(terminal.write);
+      pty.exitCode.then((code) {
+        alive = false;
+        exitCode = code;
+        terminal.write('\r\n[process exited with code $code]\r\n');
+        notifyListeners();
+      });
+      terminal.onOutput = _onOutput;
+      terminal.onResize = _onResize;
+    } catch (e) {
+      terminal.write('Could not start the shell: $e\r\n');
+    }
+    notifyListeners();
+  }
+
+  /// xterm resized the view (layout change, drawer drag, font size change).
+  /// flutter_pty's resize only updates the kernel window size, so SIGWINCH is
+  /// sent manually — without it the shell keeps wrapping lines at the old
+  /// width and earlier typed lines seem to disappear.
+  void _onResize(int w, int h, int pw, int ph) {
+    _syncSince = DateTime.now();
+    _pty?.resize(h, w);
+    _pty?.kill(ProcessSignal.sigwinch);
+  }
+
+  /// Pushes the current view size to the pty and wakes the shell. Called
+  /// after the first frame: the view width is only correct once laid out
+  /// (the default 80 columns causes the wrap bug otherwise).
+  void syncSize() {
+    final last = _syncSince;
+    if (last != null && DateTime.now().difference(last).inMilliseconds < 16) return;
+    _syncSince = DateTime.now();
+    final p = _pty;
+    if (p == null || !alive) return;
+    p.resize(terminal.viewHeight, terminal.viewWidth);
+    p.kill(ProcessSignal.sigwinch);
+  }
+
+  void _onOutput(String data) {
+    var d = data;
+    if (ctrl && d.length == 1) {
+      final u = d.toUpperCase().codeUnitAt(0);
+      if (u >= 64 && u <= 95) d = String.fromCharCode(u - 64);
+      ctrl = false;
+      notifyListeners();
+    }
+    _pty?.write(Uint8List.fromList(utf8.encode(d)));
+  }
+
+  void toggleCtrl() {
+    ctrl = !ctrl;
+    notifyListeners();
+  }
+
+  void key(TerminalKey k, {bool withCtrl = false}) => terminal.keyInput(k, ctrl: withCtrl);
+
+  void text(String s) => terminal.textInput(s);
+
+  /// Send a command line as if typed.
+  void run(String line) => terminal.textInput('$line\r');
+
+  void interrupt() => terminal.keyInput(TerminalKey.keyC, ctrl: true);
+
+  String? get selectedText {
+    final sel = controller.selection;
+    return sel == null ? null : terminal.buffer.getText(sel);
+  }
+
+  @override
+  void dispose() {
+    _pty?.kill();
+    super.dispose();
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "id": "warm_light",
+  "name": "Warm Light",
+  "brightness": "light",
+  "colors": {
+    "bg": "#FAF8F5",
+    "surface": "#FFFFFF",
+    "neutral": "#F3F0EB",
+    "neutralActive": "#EAE6DF",
+    "chip": "#F0ECE6",
+    "chipActive": "#E7E2DA",
+    "ink": "#1F1D1A",
+    "muted": "#7A7570",
+    "hint": "#A9A39C",
+    "icon": "#57534E",
+    "disabled": "#BDB7AF",
+    "border": "#E9E5DE",
+    "divider": "#EFEBE5",
+    "danger": "#D92D20",
+    "btnBg": "#1F1D1A",
+    "btnFg": "#FFFFFF",
+    "scrim": "#66000000",
+    "shadow": "#0A000000",
+    "handle": "#2F7BF6",
+    "lineHighlight": "#0A000000"
+  },
+  "syntax": {
+    "keyword": "#1F5FD9",
+    "type": "#1A7BB5",
+    "string": "#3F7F12",
+    "number": "#9A5B00",
+    "comment": "#A9A39C",
+    "meta": "#3F7F12",
+    "literal": "#1F5FD9"
+  }
+}

@@ -1,0 +1,967 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:re_editor/re_editor.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../config/app_config.dart';
+import '../config/config_service.dart';
+import '../preview/preview_server.dart';
+import '../storage/file_service.dart';
+import '../storage/ftp_file_service.dart';
+import '../storage/sftp_file_service.dart';
+import '../storage/fs_entry.dart';
+import '../storage/local_file_service.dart';
+import '../storage/memory_file_service.dart';
+import '../storage/models.dart';
+import '../storage/permission_service.dart';
+import '../storage/transfer.dart';
+import '../git/repo.dart';
+import '../terminal/term_session.dart';
+import '../terminal/ubuntu_service.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
+import '../utils/paths.dart';
+import 'settings.dart';
+
+enum SidebarPanel { files, search, outline, recent, git }
+
+class EditorTab {
+  EditorTab(this.path, this.controller, this.savedText);
+  final String path;
+  final CodeLineEditingController controller;
+  String savedText;
+  bool dirty = false;
+  CodeFindController? find;
+  Timer? autosave;
+  Timer? _dirtyTimer;
+
+  String get name => baseName(path);
+  String get ext => extOf(name);
+
+  void dispose() {
+    autosave?.cancel();
+    _dirtyTimer?.cancel();
+    controller.dispose();
+  }
+}
+
+class SearchHit {
+  const SearchHit(this.path, this.line, this.col, this.preview);
+  final String path;
+  final int line; // zero based
+  final int col;
+  final String preview;
+}
+
+const _ignoredDirs = {'.git', '.dart_tool', 'build', 'node_modules', '.gradle', '.idea', '.cache'};
+const _binaryExt = {
+  'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'zip', 'apk', 'aab', 'jar', 'so', 'ttf',
+  'otf', 'pdf', 'mp3', 'mp4', 'mkv', 'class', 'dex', 'bin', 'gz', 'tar', '7z', 'woff', 'woff2',
+};
+
+bool isBinaryExt(String ext) => _binaryExt.contains(ext);
+
+/// All app state in one ChangeNotifier (no extra state-management dependency).
+class AppState extends ChangeNotifier {
+  AppState._(this.prefs, this.config, this.themes, this.configErrors, this.settings)
+      : terminalFraction = config.space('terminalFraction');
+
+  static Future<AppState> create() async {
+    final prefs = await SharedPreferences.getInstance();
+    final loaded = await ConfigService.load();
+    final cfg = loaded.config;
+    final settings = await Settings.load(prefs, extra: {
+      'fontSize': cfg.val('editor', 'fontSize', 14.5),
+      'lineHeight': cfg.val('editor', 'fontHeight', 1.5),
+      'tabSize': cfg.val('editor', 'tabSize', 2),
+    });
+    final s = AppState._(prefs, cfg, loaded.themes, loaded.errors, settings);
+    s._loadConnections();
+    s._loadRecents();
+    return s;
+  }
+
+  final SharedPreferences prefs;
+  AppConfig config;
+  List<AppThemeDef> themes;
+  List<String> configErrors;
+  final Settings settings;
+
+  // ---------------------------------------------------------------- platform
+  bool get realStorage => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  // ---------------------------------------------------------------- themes
+  AppThemeDef themeFor(Brightness platform) {
+    final dark = platform == Brightness.dark;
+    final id = settings.b('followSystem')
+        ? settings.s(dark ? 'darkThemeId' : 'lightThemeId')
+        : settings.s('themeId');
+    return themes.firstWhere(
+      (t) => t.id == id,
+      orElse: () => themes.firstWhere(
+        (t) => t.brightness == platform,
+        orElse: () => themes.first,
+      ),
+    );
+  }
+
+  void selectTheme(AppThemeDef t) {
+    settings.set('themeId', t.id);
+    settings.set(t.brightness == Brightness.dark ? 'darkThemeId' : 'lightThemeId', t.id);
+    notifyListeners();
+  }
+
+  Future<void> reloadConfig() async {
+    final l = await ConfigService.load();
+    config = l.config;
+    themes = l.themes;
+    configErrors = l.errors;
+    notifyListeners();
+  }
+
+  void setSetting(String key, Object value) {
+    settings.set(key, value);
+    notifyListeners();
+  }
+
+  void resetSettings() {
+    settings.reset();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- sources
+  final List<FtpConnection> connections = [];
+  LocalFileService? _local;
+  final Map<String, FileService> _ftp = {};
+  MemoryFileService? _demo;
+
+  void _loadConnections() {
+    final raw = prefs.getString('connections');
+    if (raw == null) return;
+    try {
+      for (final j in jsonDecode(raw) as List) {
+        connections.add(FtpConnection.fromJson(Map<String, dynamic>.from(j as Map)));
+      }
+    } catch (_) {}
+  }
+
+  void _saveConnections() =>
+      prefs.setString('connections', jsonEncode(connections.map((c) => c.toJson()).toList()));
+
+  void saveConnection(FtpConnection c) {
+    _ftp.remove(c.id)?.close();
+    final i = connections.indexWhere((e) => e.id == c.id);
+    if (i == -1) {
+      connections.add(c);
+    } else {
+      connections[i] = c;
+    }
+    _saveConnections();
+    notifyListeners();
+  }
+
+  void deleteConnection(String id) {
+    _ftp.remove(id)?.close();
+    connections.removeWhere((c) => c.id == id);
+    _saveConnections();
+    notifyListeners();
+  }
+
+  List<StorageSource> get sources => [
+        if (realStorage)
+          const StorageSource(
+            id: 'internal',
+            kind: SourceKind.internal,
+            label: 'Internal storage',
+            subtitle: '/storage/emulated/0',
+          )
+        else
+          const StorageSource(
+            id: 'demo',
+            kind: SourceKind.demo,
+            label: 'Demo storage',
+            subtitle: 'In memory, for the web preview',
+          ),
+        for (final c in connections)
+          StorageSource(
+            id: 'ftp:${c.id}',
+            kind: SourceKind.ftp,
+            label: c.name,
+            subtitle: '${c.kind == RemoteKind.sftp ? 'sftp' : 'ftp'}://${c.host}:${c.port}',
+            connection: c,
+          ),
+      ];
+
+  FileService serviceFor(StorageSource s) {
+    switch (s.kind) {
+      case SourceKind.internal:
+        return _local ??= LocalFileService();
+      case SourceKind.demo:
+        return _demo ??= MemoryFileService();
+      case SourceKind.ftp:
+        final c = s.connection!;
+        return _ftp.putIfAbsent(c.id, () {
+          if (c.kind == RemoteKind.sftp) {
+            return SftpFileService(SshConnection(
+              host: c.host,
+              port: c.port,
+              user: c.user,
+              password: c.password,
+              privateKeyPem: c.privateKeyPem.isEmpty ? null : c.privateKeyPem,
+              keyPassphrase: c.keyPassphrase.isEmpty ? null : c.keyPassphrase,
+              acceptAnyHostKey: true,
+            ));
+          }
+          return FtpFileService(c);
+        });
+    }
+  }
+
+  FileService? serviceForId(String id) {
+    for (final s in sources) {
+      if (s.id == id) {
+        try {
+          return serviceFor(s);
+        } on FsException {
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- recents
+  final List<RecentProject> recents = [];
+
+  void _loadRecents() {
+    final raw = prefs.getString('recents');
+    if (raw == null) return;
+    try {
+      for (final j in jsonDecode(raw) as List) {
+        recents.add(RecentProject.fromJson(Map<String, dynamic>.from(j as Map)));
+      }
+    } catch (_) {}
+  }
+
+  void _addRecent(FileService fs, String path) {
+    recents.removeWhere((r) => r.sourceId == fs.id && r.path == path);
+    recents.insert(0, RecentProject(fs.id, path, _nameOf(fs, path)));
+    if (recents.length > 12) recents.removeRange(12, recents.length);
+    prefs.setString('recents', jsonEncode(recents.map((r) => r.toJson()).toList()));
+  }
+
+  void removeRecent(RecentProject r) {
+    recents.remove(r);
+    prefs.setString('recents', jsonEncode(recents.map((r) => r.toJson()).toList()));
+    notifyListeners();
+  }
+
+  String _nameOf(FileService fs, String path) =>
+      path == fs.rootPath ? fs.label : baseName(path);
+
+  // ---------------------------------------------------------------- project
+  FileService? fs;
+  String? root;
+  SidebarPanel panel = SidebarPanel.files;
+  bool toolsOpen = false;
+  final Map<String, List<FsEntry>> _dirs = {};
+  final Set<String> expanded = {};
+  final Set<String> loadingDirs = {};
+  final Map<String, String> dirErrors = {};
+  List<String>? _fileIndex;
+
+  String get projectName => (fs == null || root == null) ? '' : _nameOf(fs!, root!);
+  bool get hasProject => fs != null && root != null;
+
+  Future<void> openProject(FileService service, String path) async {
+    for (final t in tabs) {
+      t.dispose();
+    }
+    tabs.clear();
+    activeIndex = -1;
+    _dirs.clear();
+    expanded.clear();
+    dirErrors.clear();
+    _fileIndex = null;
+    fs = service;
+    root = path;
+    panel = SidebarPanel.files;
+    gitBranch = null;
+    _preview?.stop();
+    _preview = null;
+    _addRecent(service, path);
+    _saveSession();
+    notifyListeners();
+    refreshGitBadge();
+    await loadDir(path);
+  }
+
+  Future<void> closeProject() async {
+    for (final t in tabs) {
+      t.dispose();
+    }
+    tabs.clear();
+    activeIndex = -1;
+    _dirs.clear();
+    expanded.clear();
+    fs = null;
+    root = null;
+    gitBranch = null;
+    _saveSession();
+    notifyListeners();
+  }
+
+  /// Entries of [dir] (hidden filtered, sorted). Empty until [loadDir] finishes.
+  List<FsEntry> children(String dir) {
+    final raw = _dirs[dir] ?? const <FsEntry>[];
+    final showHidden = settings.b('showHidden');
+    final l = raw.where((e) => showHidden || !e.isHidden).toList();
+    final by = settings.s('sortBy');
+    l.sort((a, b) {
+      if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
+      switch (by) {
+        case 'modified':
+          final c1 = (b.modified ?? DateTime(0)).compareTo(a.modified ?? DateTime(0));
+          if (c1 != 0) return c1;
+        case 'size':
+          final c2 = (b.size ?? 0).compareTo(a.size ?? 0);
+          if (c2 != 0) return c2;
+        case 'type':
+          final c3 = extOf(a.name).compareTo(extOf(b.name));
+          if (c3 != 0) return c3;
+      }
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return l;
+  }
+
+  bool isLoaded(String dir) => _dirs.containsKey(dir);
+
+  Future<void> loadDir(String dir, {bool force = false}) async {
+    final f = fs;
+    if (f == null) return;
+    if (!force && _dirs.containsKey(dir)) return;
+    loadingDirs.add(dir);
+    dirErrors.remove(dir);
+    notifyListeners();
+    try {
+      _dirs[dir] = await f.list(dir);
+    } on FsException catch (e) {
+      dirErrors[dir] = e.message;
+      _dirs[dir] = const [];
+    } finally {
+      loadingDirs.remove(dir);
+      notifyListeners();
+    }
+  }
+
+  Future<void> toggleExpanded(String dir) async {
+    if (expanded.remove(dir)) {
+      notifyListeners();
+      return;
+    }
+    expanded.add(dir);
+    notifyListeners();
+    await loadDir(dir);
+  }
+
+  void collapseAll() {
+    expanded.clear();
+    notifyListeners();
+  }
+
+  Future<void> refresh([String? dir]) async {
+    _fileIndex = null;
+    if (dir != null) {
+      await loadDir(dir, force: true);
+      return;
+    }
+    final open = [?root, ...expanded];
+    _dirs.clear();
+    for (final d in open) {
+      await loadDir(d, force: true);
+    }
+  }
+
+  void setPanel(SidebarPanel p) {
+    panel = p;
+    notifyListeners();
+  }
+
+  void toggleTools() {
+    toolsOpen = !toolsOpen;
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- tabs
+  final List<EditorTab> tabs = [];
+  int activeIndex = -1;
+
+  EditorTab? get active =>
+      activeIndex >= 0 && activeIndex < tabs.length ? tabs[activeIndex] : null;
+
+  String get activeSubtitle {
+    final a = active;
+    if (a == null || root == null) return projectName;
+    final rel = relativeTo(dirName(a.path), root!);
+    return rel.isEmpty ? projectName : '$projectName/$rel';
+  }
+
+  Future<EditorTab> openFile(String path, {int? line, int? col}) async {
+    var i = tabs.indexWhere((t) => t.path == path);
+    if (i == -1) {
+      final f = fs!;
+      final st = await f.stat(path);
+      if ((st?.size ?? 0) > 2 * 1024 * 1024) {
+        throw FsException('File is larger than 2 MB.');
+      }
+      if (isBinaryExt(extOf(baseName(path)))) {
+        throw FsException('Binary files cannot be opened in the editor.');
+      }
+      final text = await f.readText(path);
+      final tab = EditorTab(path, CodeLineEditingController.fromText(text, CodeLineOptions(indentSize: settings.i('tabSize'))), text);
+      tab.controller.addListener(() => _onEdited(tab));
+      tabs.add(tab);
+      i = tabs.length - 1;
+    }
+    activeIndex = i;
+    final tab = tabs[i];
+    if (line != null) {
+      tab.controller.selection = CodeLineSelection.collapsed(index: line, offset: col ?? 0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future<void>.delayed(const Duration(milliseconds: 80), () {
+          if (tabs.contains(tab)) tab.controller.makeCursorCenterIfInvisible();
+        });
+      });
+    }
+    _saveSession();
+    notifyListeners();
+    return tab;
+  }
+
+  void _onEdited(EditorTab tab) {
+    tab._dirtyTimer?.cancel();
+    tab._dirtyTimer = Timer(const Duration(milliseconds: 150), () {
+      if (!tabs.contains(tab)) return;
+      if (settings.b('previewLive')) _preview?.bump();
+      final d = tab.controller.text != tab.savedText;
+      if (d != tab.dirty) {
+        tab.dirty = d;
+        notifyListeners();
+      }
+    });
+    if (settings.b('autoSave')) {
+      tab.autosave?.cancel();
+      tab.autosave = Timer(const Duration(milliseconds: 800), () {
+        if (tabs.contains(tab) && tab.controller.text != tab.savedText) saveTab(tab);
+      });
+    }
+  }
+
+  void setActive(int i) {
+    if (i == activeIndex || i < 0 || i >= tabs.length) return;
+    activeIndex = i;
+    _saveSession();
+    notifyListeners();
+  }
+
+  void closeTab(int i) {
+    if (i < 0 || i >= tabs.length) return;
+    final t = tabs.removeAt(i);
+    t.dispose();
+    if (tabs.isEmpty) {
+      activeIndex = -1;
+    } else if (activeIndex >= i) {
+      activeIndex = (activeIndex - 1).clamp(0, tabs.length - 1).toInt();
+    }
+    _saveSession();
+    notifyListeners();
+  }
+
+  void closeOthers(int keep) {
+    final k = tabs[keep];
+    for (final t in tabs.where((t) => t != k)) {
+      t.dispose();
+    }
+    tabs
+      ..clear()
+      ..add(k);
+    activeIndex = 0;
+    _saveSession();
+    notifyListeners();
+  }
+
+  void closeAllTabs() {
+    for (final t in tabs) {
+      t.dispose();
+    }
+    tabs.clear();
+    activeIndex = -1;
+    _saveSession();
+    notifyListeners();
+  }
+
+  void closeTabsUnder(String path) {
+    for (var i = tabs.length - 1; i >= 0; i--) {
+      if (isInside(tabs[i].path, path)) closeTab(i);
+    }
+  }
+
+  Future<void> saveTab(EditorTab tab) async {
+    var text = tab.controller.text;
+    if (settings.b('trimTrailing')) {
+      text = text.split('\n').map((l) => l.replaceFirst(RegExp(r'[ \t]+$'), '')).join('\n');
+    }
+    if (settings.b('finalNewline') && text.isNotEmpty && !text.endsWith('\n')) {
+      text = '$text\n';
+    }
+    await fs!.writeText(tab.path, text);
+    if (text != tab.controller.text) tab.controller.text = text;
+    tab.savedText = text;
+    tab.dirty = false;
+    _preview?.bump();
+    notifyListeners();
+  }
+
+  Future<void> saveAll() async {
+    for (final t in tabs.where((t) => t.dirty).toList()) {
+      await saveTab(t);
+    }
+  }
+
+  // ---------------------------------------------------------------- file operations
+  FileClipboard? clip;
+
+  Future<String> uniqueName(String dir, String name, {bool copySuffix = false}) async {
+    final f = fs!;
+    var candidate = name;
+    if (!copySuffix && !await f.exists(joinPath(dir, candidate))) return candidate;
+    final stem = stemOf(name);
+    final ext = extOf(name);
+    final dot = ext.isEmpty ? '' : '.$ext';
+    var n = 1;
+    do {
+      candidate = n == 1 ? '$stem copy$dot' : '$stem copy $n$dot';
+      n++;
+    } while (await f.exists(joinPath(dir, candidate)));
+    return candidate;
+  }
+
+  Future<String> createFile(String dir, String name) async {
+    final path = joinPath(dir, name);
+    if (await fs!.exists(path)) throw FsException('$name already exists.');
+    await fs!.createFile(path);
+    expanded.add(dir);
+    await refresh(dir);
+    return path;
+  }
+
+  Future<void> createFolder(String dir, String name) async {
+    final path = joinPath(dir, name);
+    if (await fs!.exists(path)) throw FsException('$name already exists.');
+    await fs!.createDir(path);
+    expanded.add(dir);
+    await refresh(dir);
+  }
+
+  Future<void> rename(String path, String newName) async {
+    final target = joinPath(dirName(path), newName);
+    if (await fs!.exists(target)) throw FsException('$newName already exists.');
+    await fs!.rename(path, target);
+    closeTabsUnder(path);
+    if (expanded.remove(path)) expanded.add(target);
+    _dirs.removeWhere((k, _) => isInside(k, path));
+    await refresh(dirName(path));
+  }
+
+  Future<void> deletePath(String path) async {
+    await fs!.delete(path);
+    closeTabsUnder(path);
+    expanded.removeWhere((e) => isInside(e, path));
+    _dirs.removeWhere((k, _) => isInside(k, path));
+    await refresh(dirName(path));
+  }
+
+  Future<void> duplicate(String path) async {
+    final dir = dirName(path);
+    final name = await uniqueName(dir, baseName(path), copySuffix: true);
+    await fs!.copy(path, joinPath(dir, name));
+    await refresh(dir);
+  }
+
+  void copyToClipboard(List<String> paths, {required bool cut}) {
+    clip = FileClipboard(paths, cut, fs!);
+    notifyListeners();
+  }
+
+  Future<int> paste(String dir) async {
+    final c = clip;
+    if (c == null) return 0;
+    var n = 0;
+    for (final p in c.paths) {
+      if (c.cut && isInside(dir, p)) {
+        throw FsException('Cannot move a folder into itself.');
+      }
+      final name = await uniqueName(dir, baseName(p));
+      final dest = joinPath(dir, name);
+      final same = identical(c.service, fs);
+      if (c.cut) {
+        if (same) {
+          await fs!.move(p, dest);
+        } else {
+          await copyAcross(c.service, p, fs!, dest);
+          await c.service.delete(p);
+        }
+        if (same) closeTabsUnder(p);
+      } else if (same) {
+        await fs!.copy(p, dest);
+      } else {
+        await copyAcross(c.service, p, fs!, dest);
+      }
+      n++;
+    }
+    if (c.cut) {
+      if (identical(c.service, fs)) {
+        for (final p in c.paths) {
+          _dirs.removeWhere((k, _) => isInside(k, p));
+          await refresh(dirName(p));
+        }
+      }
+      clip = null;
+    }
+    expanded.add(dir);
+    await refresh(dir);
+    return n;
+  }
+
+  /// Copy files picked from another storage into [destDir] of the project.
+  Future<int> importPaths(FileService from, List<String> paths, String destDir) async {
+    var n = 0;
+    for (final p in paths) {
+      final name = await uniqueName(destDir, baseName(p));
+      await copyAcross(from, p, fs!, joinPath(destDir, name));
+      n++;
+    }
+    expanded.add(destDir);
+    await refresh(destDir);
+    return n;
+  }
+
+  // ---------------------------------------------------------------- search & index
+  bool searching = false;
+  List<SearchHit> hits = const [];
+  int _searchToken = 0;
+
+  Future<void> _walk(
+    String dir,
+    Future<bool> Function(FsEntry) visit,
+    bool Function() cancelled,
+  ) async {
+    if (cancelled()) return;
+    List<FsEntry> items;
+    try {
+      items = await fs!.list(dir);
+    } catch (_) {
+      return;
+    }
+    items.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    for (final e in items) {
+      if (cancelled()) return;
+      if (e.isDir) {
+        if (_ignoredDirs.contains(e.name)) continue;
+        await _walk(e.path, visit, cancelled);
+      } else if (!await visit(e)) {
+        return;
+      }
+    }
+  }
+
+  Future<void> searchProject(String query, {bool caseSensitive = false, bool regex = false}) async {
+    final token = ++_searchToken;
+    if (!hasProject || query.isEmpty) {
+      hits = const [];
+      searching = false;
+      notifyListeners();
+      return;
+    }
+    RegExp? re;
+    try {
+      re = RegExp(regex ? query : RegExp.escape(query), caseSensitive: caseSensitive);
+    } catch (_) {
+      hits = const [];
+      searching = false;
+      notifyListeners();
+      return;
+    }
+    searching = true;
+    final found = <SearchHit>[];
+    hits = found;
+    notifyListeners();
+    var scanned = 0;
+    await _walk(root!, (e) async {
+      if (isBinaryExt(extOf(e.name)) || (e.size ?? 0) > 1024 * 1024) return true;
+      String text;
+      final open = tabs.where((t) => t.path == e.path);
+      try {
+        text = open.isNotEmpty ? open.first.controller.text : await fs!.readText(e.path);
+      } catch (_) {
+        return true;
+      }
+      final lines = text.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        final m = re!.firstMatch(lines[i]);
+        if (m != null) {
+          found.add(SearchHit(e.path, i, m.start, lines[i].trim()));
+          if (found.length >= 300) return false;
+        }
+      }
+      if (++scanned % 20 == 0) {
+        hits = List.of(found);
+        notifyListeners();
+        await Future<void>.delayed(Duration.zero);
+      }
+      return true;
+    }, () => token != _searchToken);
+    if (token == _searchToken) {
+      hits = List.of(found);
+      searching = false;
+      notifyListeners();
+    }
+  }
+
+  void clearSearch() {
+    _searchToken++;
+    hits = const [];
+    searching = false;
+    notifyListeners();
+  }
+
+  Future<List<String>> allFiles() async {
+    if (_fileIndex != null) return _fileIndex!;
+    final out = <String>[];
+    if (hasProject) {
+      await _walk(root!, (e) async {
+        out.add(e.path);
+        return out.length < 5000;
+      }, () => false);
+    }
+    return _fileIndex = out;
+  }
+
+  // ---------------------------------------------------------------- terminal
+  final List<TermSession> terms = [];
+  int activeTerm = 0;
+  bool terminalOpen = false;
+  double terminalFraction;
+  int _termCounter = 0;
+
+  TermSession? get currentTerm =>
+      activeTerm >= 0 && activeTerm < terms.length ? terms[activeTerm] : null;
+
+  String get _termCwd {
+    if (settings.b('termInProject') && fs is LocalFileService && root != null) return root!;
+    return '/storage/emulated/0';
+  }
+
+  /// The Ubuntu container the terminal runs in.
+  UbuntuService get ubuntu => UbuntuService.instance;
+
+  /// Creates a terminal session inside the Ubuntu container. Returns null
+  /// while Ubuntu is not set up yet — the terminal drawer then shows the
+  /// installer instead (terminal use is blocked until it is ready).
+  TermSession? newTerminal() {
+    if (!ubuntu.ready) return null;
+    final t = TermSession('${++_termCounter}', label: 'bash');
+    t.start(
+      argv: ubuntu.launchArgs(cwd: _termCwd),
+      cwd: _termCwd,
+      env: ubuntu.prootEnv(),
+    );
+    t.terminal.write(ubuntu.welcome);
+    t.addListener(notifyListeners);
+    terms.add(t);
+    activeTerm = terms.length - 1;
+    notifyListeners();
+    return t;
+  }
+
+  /// Kills every session (Ubuntu reinstall wipes the rootfs under them).
+  void closeAllTerminals() {
+    for (final t in terms) {
+      t.dispose();
+    }
+    terms.clear();
+    activeTerm = 0;
+    notifyListeners();
+  }
+
+  void closeTerminalTab(int i) {
+    if (i < 0 || i >= terms.length) return;
+    terms.removeAt(i).dispose();
+    activeTerm = terms.isEmpty ? 0 : activeTerm.clamp(0, terms.length - 1).toInt();
+    if (terms.isEmpty) terminalOpen = false;
+    notifyListeners();
+  }
+
+  void setActiveTerm(int i) {
+    activeTerm = i;
+    notifyListeners();
+  }
+
+  void toggleTerminal([bool? open]) {
+    terminalOpen = open ?? !terminalOpen;
+    notifyListeners();
+  }
+
+  void setTerminalFraction(double f) {
+    terminalFraction = f.clamp(0.2, 0.8).toDouble();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- git
+
+  /// Branch of the opened folder's repository, for the status bar badge.
+  /// Null when the folder is not a repository (or not local storage).
+  String? gitBranch;
+
+  void refreshGitBadge() {
+    String? b;
+    if (root != null && fs is LocalFileService) {
+      final r = Repo.discover(root!);
+      if (r != null && r.hasCommits) b = r.currentBranch;
+    }
+    if (b != gitBranch) {
+      gitBranch = b;
+      notifyListeners();
+    }
+  }
+
+  // ---------------------------------------------------------------- preview
+  PreviewServer? _preview;
+
+  static bool canPreview(String path) {
+    final e = extOf(baseName(path));
+    return const {'html', 'htm', 'svg', 'md', 'markdown'}.contains(e);
+  }
+
+  Future<Uint8List?> _previewRead(String path) async {
+    final open = tabs.where((t) => t.path == path);
+    if (open.isNotEmpty) return Uint8List.fromList(utf8.encode(open.first.controller.text));
+    try {
+      return await fs!.readBytes(path);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Starts the local server (once per project) and returns the URL of [path].
+  Future<String> previewUrl(String path, AppColors colors) async {
+    var p = _preview;
+    if (p == null || p.root != root) {
+      await p?.stop();
+      p = PreviewServer(root: root!, read: _previewRead, colors: colors);
+      await p.start();
+      _preview = p;
+    }
+    p.colors = colors;
+    final e = extOf(baseName(path));
+    return p.urlFor(path, markdown: e == 'md' || e == 'markdown');
+  }
+
+  // ---------------------------------------------------------------- onboarding
+  bool get onboarded => prefs.getBool('onboarded') ?? false;
+
+  void finishOnboarding() {
+    prefs.setBool('onboarded', true);
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- session
+  void _saveSession() {
+    if (fs == null || root == null) {
+      prefs.remove('session');
+      return;
+    }
+    prefs.setString(
+        'session',
+        jsonEncode({
+          's': fs!.id,
+          'r': root,
+          't': tabs.map((t) => t.path).toList(),
+          'a': activeIndex,
+        }));
+  }
+
+  Future<void> restoreSession() async {
+    final raw = prefs.getString('session');
+    if (raw != null && settings.b('restoreSession')) {
+      try {
+        final j = jsonDecode(raw) as Map;
+        final svc = serviceForId(j['s'] as String);
+        final r = j['r'] as String;
+        if (svc != null && (svc is! LocalFileService || await StoragePermission.granted())) {
+          if (await svc.exists(r)) {
+            await openProject(svc, r);
+            final paths = (j['t'] as List).cast<String>();
+            for (final p in paths) {
+              try {
+                await openFile(p);
+              } catch (_) {}
+            }
+            final a = (j['a'] as num?)?.toInt() ?? -1;
+            if (a >= 0 && a < tabs.length) setActive(a);
+            return;
+          }
+        }
+      } catch (_) {}
+    }
+    if (!realStorage) {
+      final demo = serviceFor(sources.first);
+      await openProject(demo, '/demo/hello_app');
+      await expandAndOpen('/demo/hello_app/lib/main.dart');
+    }
+  }
+
+  Future<void> expandAndOpen(String path) async {
+    if (root != null) {
+      var d = dirName(path);
+      final chain = <String>[];
+      while (isInside(d, root!) && d != root) {
+        chain.insert(0, d);
+        d = dirName(d);
+      }
+      for (final c in chain) {
+        expanded.add(c);
+        await loadDir(c);
+      }
+    }
+    await openFile(path);
+  }
+
+  @override
+  void dispose() {
+    for (final t in tabs) {
+      t.dispose();
+    }
+    for (final t in terms) {
+      t.dispose();
+    }
+    _preview?.stop();
+    super.dispose();
+  }
+}
+
+class AppScope extends InheritedNotifier<AppState> {
+  const AppScope({super.key, required AppState state, required super.child})
+      : super(notifier: state);
+
+  static AppState of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;
+
+  /// Read without subscribing to rebuilds (for callbacks).
+  static AppState read(BuildContext context) =>
+      (context.getInheritedWidgetOfExactType<AppScope>()!).notifier!;
+}

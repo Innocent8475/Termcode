@@ -1,0 +1,638 @@
+import 'package:iconsax_plus/iconsax_plus.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../config/app_config.dart';
+import '../state/app_state.dart';
+import '../storage/file_service.dart';
+import '../storage/fs_entry.dart';
+import '../storage/ftp_file_service.dart';
+import '../storage/models.dart';
+import '../storage/permission_service.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_text.dart';
+import '../utils/nav.dart';
+import '../utils/paths.dart';
+import '../widgets/app_button.dart';
+import '../widgets/app_switch.dart';
+import '../widgets/fs_icon.dart';
+import '../widgets/pressable.dart';
+import '../widgets/round_button.dart';
+import '../widgets/sheets.dart';
+import '../widgets/toast.dart';
+import '../widgets/veil.dart';
+import 'settings/connections_page.dart';
+
+enum BrowseMode { folder, files }
+
+class PickResult {
+  const PickResult(this.service, this.paths);
+  final FileService service;
+  final List<String> paths;
+}
+
+/// First a list of places (internal storage, FTP, recents), then the real folders.
+/// Pops with a [PickResult] or null.
+class StorageBrowserScreen extends StatefulWidget {
+  const StorageBrowserScreen({super.key, required this.mode, this.title});
+  final BrowseMode mode;
+  final String? title;
+
+  @override
+  State<StorageBrowserScreen> createState() => _StorageBrowserScreenState();
+}
+
+class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
+  StorageSource? _source;
+  FileService? _service;
+  String _path = '/';
+  List<FsEntry> _entries = const [];
+  bool _loading = false;
+  bool _needPermission = false;
+  String? _error;
+  bool _searchOpen = false;
+  String _query = '';
+  final _searchCtl = TextEditingController();
+  final Set<String> _selected = {};
+  late bool _showHidden;
+
+  @override
+  void initState() {
+    super.initState();
+    _showHidden = AppScope.read(context).settings.b('showHidden');
+  }
+
+  @override
+  void dispose() {
+    _searchCtl.dispose();
+    super.dispose();
+  }
+
+  bool get _files => widget.mode == BrowseMode.files;
+  bool get _atRoot => _service != null && _path == _service!.rootPath;
+
+  Future<void> _enter(StorageSource s, {String? path}) async {
+    final app = AppScope.read(context);
+    FileService svc;
+    try {
+      svc = app.serviceFor(s);
+    } on FsException catch (e) {
+      showToast(context, e.message);
+      return;
+    }
+    if (svc is FtpFileService) {
+      setState(() => _loading = true);
+      try {
+        await svc.connect();
+      } on FsException catch (e) {
+        if (mounted) {
+          setState(() => _loading = false);
+          showToast(context, e.message);
+        }
+        return;
+      }
+    }
+    if (!mounted) return;
+    setState(() {
+      _source = s;
+      _service = svc;
+      _path = path ?? svc.rootPath;
+      _selected.clear();
+      _needPermission = false;
+      _error = null;
+    });
+    if (s.kind == SourceKind.internal && !await StoragePermission.granted()) {
+      if (mounted) setState(() => _needPermission = true);
+      return;
+    }
+    await _load();
+  }
+
+  Future<void> _grant() async {
+    final ok = await StoragePermission.request();
+    if (!mounted) return;
+    if (ok) {
+      setState(() => _needPermission = false);
+      await _load();
+    } else {
+      showToast(context, 'Allow "All files access" for TermCode, then come back.');
+    }
+  }
+
+  Future<void> _load() async {
+    final svc = _service;
+    if (svc == null) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final l = await svc.list(_path);
+      if (!mounted) return;
+      setState(() => _entries = l);
+    } on FsException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _entries = const [];
+        _error = e.message;
+      });
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _go(String p) {
+    _path = p;
+    _searchCtl.clear();
+    _query = '';
+    _load();
+  }
+
+  void _up() {
+    if (_source == null) {
+      Navigator.pop(context);
+    } else if (_atRoot) {
+      setState(() {
+        _source = null;
+        _service = null;
+        _selected.clear();
+        _searchOpen = false;
+      });
+    } else {
+      _go(dirName(_path));
+    }
+  }
+
+  List<FsEntry> get _visible {
+    final l = _entries.where((e) {
+      if (!_files && !e.isDir) return false;
+      if (!_showHidden && e.isHidden) return false;
+      if (_query.isNotEmpty && !e.name.toLowerCase().contains(_query.toLowerCase())) return false;
+      return true;
+    }).toList();
+    l.sort((a, b) {
+      if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
+      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    });
+    return l;
+  }
+
+  void _more() {
+    showAppSheet<void>(context, builder: (ctx) {
+      return StatefulBuilder(builder: (ctx, setSheet) {
+        return SheetList(children: [
+          const SheetLabel('Options'),
+          if (_source != null && !_needPermission)
+            SheetItem(
+              icon: IconsaxPlusBroken.folder_add,
+              label: 'New folder',
+              onTap: () async {
+                Navigator.pop(ctx);
+                final name = await promptDialog(context,
+                    title: 'New folder', confirmLabel: 'Create', hint: 'folder name');
+                if (name == null || !mounted) return;
+                if (await guard(context, () => _service!.createDir(joinPath(_path, name)))) {
+                  _load();
+                }
+              },
+            ),
+          SheetItem(
+            icon: IconsaxPlusBroken.eye,
+            label: 'Show hidden files',
+            onTap: () {
+              setState(() => _showHidden = !_showHidden);
+              setSheet(() {});
+            },
+            trailing: AppSwitch(
+                value: _showHidden,
+                onChanged: (v) {
+                  setState(() => _showHidden = v);
+                  setSheet(() {});
+                }),
+          ),
+          if (_files && _source != null)
+            SheetItem(
+              icon: IconsaxPlusBroken.tick_square,
+              label: 'Select all files here',
+              onTap: () {
+                Navigator.pop(ctx);
+                setState(() => _selected
+                    .addAll(_visible.where((e) => !e.isDir).map((e) => e.path)));
+              },
+            ),
+          if (_source != null)
+            SheetItem(
+              icon: IconsaxPlusBroken.refresh,
+              label: 'Refresh',
+              onTap: () {
+                Navigator.pop(ctx);
+                _load();
+              },
+            ),
+        ]);
+      });
+    });
+  }
+
+  void _confirm() {
+    final svc = _service;
+    if (svc == null) return;
+    if (_files) {
+      Navigator.pop(context, PickResult(svc, _selected.toList()));
+    } else {
+      Navigator.pop(context, PickResult(svc, [_path]));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final m = MediaQuery.of(context);
+    final g = context.gutter;
+    final browsing = _source != null;
+    final title = browsing ? (_files ? 'Import files' : 'Select Folder') : (widget.title ?? 'Open from');
+
+    return PopScope(
+      canPop: !browsing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _up();
+      },
+      child: Scaffold(
+        backgroundColor: c.bg,
+        body: Stack(children: [
+          Positioned.fill(
+            child: Column(children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(g - 4, m.padding.top + 8, g - 4, 12),
+                child: Row(children: [
+                  RoundButton(
+                      icon: IconsaxPlusBroken.arrow_left_1, onTap: _up, semanticLabel: 'Back'),
+                  const SizedBox(width: 14),
+                  Expanded(
+                      child: Text(title, style: AppText.headerTitle.copyWith(color: c.ink))),
+                  if (browsing && !_needPermission) ...[
+                    RoundButton(
+                        icon: IconsaxPlusBroken.search_normal_1,
+                        size: context.sz('iconButton'),
+                        selected: _searchOpen,
+                        onTap: () => setState(() {
+                              _searchOpen = !_searchOpen;
+                              if (!_searchOpen) {
+                                _query = '';
+                                _searchCtl.clear();
+                              }
+                            })),
+                    const SizedBox(width: 8),
+                  ],
+                  RoundButton(
+                      icon: IconsaxPlusBroken.more,
+                      size: context.sz('iconButton'),
+                      onTap: _more),
+                ]),
+              ),
+              if (browsing && !_needPermission) _pathPill(context, g),
+              AnimatedSize(
+                duration: context.cfg.motion('slow'),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: _searchOpen
+                    ? Padding(
+                        padding: EdgeInsets.fromLTRB(g, 12, g, 0),
+                        child: Container(
+                          height: context.sz('buttonSmall'),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          decoration: BoxDecoration(
+                            color: c.surface,
+                            borderRadius: context.rad('input'),
+                            border: Border.all(color: c.border, width: 0.6),
+                          ),
+                          child: TextField(
+                            controller: _searchCtl,
+                            autofocus: true,
+                            cursorColor: c.ink,
+                            style: AppText.input.copyWith(color: c.ink),
+                            onChanged: (v) => setState(() => _query = v),
+                            decoration: InputDecoration(
+                              border: InputBorder.none,
+                              hintText: 'Filter',
+                              hintStyle: AppText.input.copyWith(color: c.hint),
+                            ),
+                          ),
+                        ),
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
+              const SizedBox(height: 10),
+              Expanded(child: browsing ? _browseBody(context, g) : _sourcesBody(context, g)),
+            ]),
+          ),
+          if (browsing && !_needPermission)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: BottomVeil(
+                side: g,
+                child: Row(children: [
+                  Expanded(
+                      child: AppButton(
+                          label: 'Cancel',
+                          kind: AppButtonKind.secondary,
+                          onTap: () => Navigator.pop(context))),
+                  const SizedBox(width: 12),
+                  Expanded(
+                      child: AppButton(
+                          label: _files ? 'Import (${_selected.length})' : 'Select',
+                          onTap: (_files && _selected.isEmpty) ? null : _confirm)),
+                ]),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _pathPill(BuildContext context, double g) {
+    final c = context.c;
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: g),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Pressable(
+          scale: 0.98,
+          onTap: () => setState(() {
+            _source = null;
+            _service = null;
+            _selected.clear();
+          }),
+          builder: (_, pressed) => AnimatedContainer(
+            duration: context.cfg.motion('fast'),
+            height: context.sz('buttonSmall'),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            decoration: BoxDecoration(
+              color: pressed ? c.neutralActive : c.neutral,
+              borderRadius: context.rad('input'),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(IconsaxPlusBroken.home_2, size: 22, color: c.ink),
+              const SizedBox(width: 12),
+              Flexible(
+                child: Text(_path,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.fileName.copyWith(color: c.ink)),
+              ),
+              const SizedBox(width: 12),
+              Icon(IconsaxPlusBroken.arrow_down_1, size: 20, color: c.ink),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------- places list
+  Widget _sourcesBody(BuildContext context, double g) {
+    final c = context.c;
+    final app = AppScope.of(context);
+    final sources = app.sources;
+    Widget card(IconData icon, String title, String sub, VoidCallback onTap, {String? badge}) =>
+        Pressable(
+          scale: 0.99,
+          onTap: onTap,
+          builder: (_, pressed) => AnimatedContainer(
+            duration: context.cfg.motion('fast'),
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: pressed ? c.neutralActive : c.neutral,
+              borderRadius: context.rad('card'),
+            ),
+            child: Row(children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(color: c.surface, borderRadius: context.rad('smallCard')),
+                child: Icon(icon, size: 24, color: c.ink),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.bodyMedium.copyWith(color: c.ink)),
+                  Text(sub,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.small.copyWith(color: c.muted)),
+                ]),
+              ),
+              if (badge != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(color: c.chip, borderRadius: context.rad('chip')),
+                  child: Text(badge, style: AppText.caption.copyWith(color: c.muted)),
+                ),
+              const SizedBox(width: 6),
+              Icon(IconsaxPlusBroken.arrow_right_3, size: 20, color: c.ink),
+            ]),
+          ),
+        );
+
+    return ListView(
+      padding: EdgeInsets.fromLTRB(g, 4, g, 40),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 0, 0, 10),
+          child: Text('PLACES', style: AppText.upperLabel.copyWith(color: c.muted)),
+        ),
+        for (final s in sources)
+          card(
+            s.kind == SourceKind.ftp
+                ? IconsaxPlusBroken.cloud_connection
+                : IconsaxPlusBroken.mobile,
+            s.label,
+            s.subtitle,
+            () => _enter(s),
+            badge: s.kind == SourceKind.ftp ? 'FTP' : null,
+          ),
+        card(IconsaxPlusBroken.add, 'Add FTP connection', 'Termux or any FTP server', () async {
+          await pushPage(context, const ConnectionFormPage());
+          if (mounted) setState(() {});
+        }),
+        if (!_files && app.recents.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 18, 0, 10),
+            child: Text('RECENT', style: AppText.upperLabel.copyWith(color: c.muted)),
+          ),
+          for (final r in app.recents)
+            Pressable(
+              scale: 1,
+              onTap: () {
+                final svc = app.serviceForId(r.sourceId);
+                if (svc == null) {
+                  showToast(context, 'This place is not available.');
+                  return;
+                }
+                final src = app.sources.firstWhere((s) => s.id == r.sourceId);
+                _enter(src, path: r.path);
+              },
+              builder: (_, pressed) => AnimatedContainer(
+                duration: context.cfg.motion('fast'),
+                height: context.sz('listRow') - 6,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: pressed ? c.neutral : Colors.transparent,
+                  borderRadius: context.rad('row'),
+                ),
+                child: Row(children: [
+                  const FsIcon(isDir: true, size: 24),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(r.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.fileName.copyWith(color: c.ink)),
+                          Text(r.path,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.caption.copyWith(color: c.muted)),
+                        ]),
+                  ),
+                ]),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  // ------------------------------------------------------------- folder list
+  Widget _browseBody(BuildContext context, double g) {
+    final c = context.c;
+    if (_needPermission) return _permissionView(context, g);
+    if (_loading) {
+      return Center(
+          child: SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(
+                  strokeWidth: 2.4, strokeCap: StrokeCap.round, color: c.ink)));
+    }
+    if (_error != null) {
+      return _message(context, IconsaxPlusBroken.lock, 'Cannot open this folder', _error!);
+    }
+    final shown = _visible;
+    if (shown.isEmpty) {
+      return _message(context, IconsaxPlusBroken.folder_2, _files ? 'Nothing here' : 'No folders here',
+          'This folder has no ${_files ? 'items' : 'subfolders'}.');
+    }
+    return ListView.builder(
+      padding: EdgeInsets.fromLTRB(g - 8, 0, g - 8, 120),
+      itemCount: shown.length,
+      itemBuilder: (_, i) {
+        final e = shown[i];
+        final sel = _selected.contains(e.path);
+        return Pressable(
+          scale: 1,
+          onTap: () {
+            if (e.isDir) {
+              _go(e.path);
+            } else if (_files) {
+              setState(() => sel ? _selected.remove(e.path) : _selected.add(e.path));
+            }
+          },
+          builder: (_, pressed) => AnimatedContainer(
+            duration: context.cfg.motion('fast'),
+            height: context.sz('listRow'),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            decoration: BoxDecoration(
+              color: sel ? c.neutral : (pressed ? c.neutral.fade(0.7) : Colors.transparent),
+              borderRadius: context.rad('row'),
+            ),
+            child: Row(children: [
+              FsIcon(isDir: e.isDir, ext: extOf(e.name), size: 26),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(e.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.fileName.copyWith(fontSize: 18.5, color: c.ink)),
+                      if (!e.isDir && e.size != null)
+                        Text(humanSize(e.size),
+                            style: AppText.caption.copyWith(color: c.muted)),
+                    ]),
+              ),
+              if (e.isDir)
+                Icon(IconsaxPlusBroken.arrow_right_3, size: 22, color: c.ink)
+              else if (_files)
+                AnimatedContainer(
+                  duration: context.cfg.motion('fast'),
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    color: sel ? c.btnBg : Colors.transparent,
+                    borderRadius: context.rad('smallElement'),
+                    border: Border.all(color: sel ? c.btnBg : c.border, width: 1.4),
+                  ),
+                  child: sel ? Icon(IconsaxPlusBroken.tick_circle, size: 16, color: c.btnFg) : null,
+                ),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _message(BuildContext context, IconData icon, String title, String msg) {
+    final c = context.c;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 40),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 48, color: c.hint),
+          const SizedBox(height: 14),
+          Text(title, style: AppText.bodyMedium.copyWith(color: c.ink)),
+          const SizedBox(height: 4),
+          Text(msg,
+              textAlign: TextAlign.center, style: AppText.small.copyWith(color: c.muted)),
+        ]),
+      ),
+    );
+  }
+
+  Widget _permissionView(BuildContext context, double g) {
+    final c = context.c;
+    return Center(
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: g + 12),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(color: c.neutral, borderRadius: context.rad('card')),
+            child: Icon(IconsaxPlusBroken.shield_tick, size: 34, color: c.ink),
+          ),
+          const SizedBox(height: 20),
+          Text('Allow file access',
+              style: AppText.pageTitle.copyWith(color: c.ink)),
+          const SizedBox(height: 8),
+          Text(
+              'TermCode needs "All files access" to open and edit projects in your internal storage. Nothing leaves your phone.',
+              textAlign: TextAlign.center,
+              style: AppText.small.copyWith(color: c.muted)),
+          const SizedBox(height: 24),
+          AppButton(label: 'Grant access', icon: IconsaxPlusBroken.shield_tick, onTap: _grant),
+        ]),
+      ),
+    );
+  }
+}

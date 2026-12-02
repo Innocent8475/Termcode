@@ -1,0 +1,87 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Every user setting, persisted as one JSON blob. Defaults live here.
+class Settings {
+  Settings._(this._prefs, this._m);
+
+  final SharedPreferences _prefs;
+  final Map<String, Object?> _m;
+
+  static const Map<String, Object?> defaults = {
+    // appearance
+    'themeId': 'warm_light',
+    'followSystem': true,
+    'lightThemeId': 'warm_light',
+    'darkThemeId': 'warm_dark',
+    // editor
+    'editorFont': 'JetBrainsMono',
+    'fontSize': 14.5,
+    'lineHeight': 1.5,
+    'tabSize': 2,
+    'wordWrap': false,
+    'lineNumbers': true,
+    'folding': true,
+    'autocomplete': true,
+    'autoClose': true,
+    'highlightLine': true,
+    'autoSave': false,
+    'trimTrailing': false,
+    'finalNewline': false,
+    'confirmClose': true,
+    'keyRow': true,
+    'previewLive': false,
+    // files
+    'showHidden': false,
+    'confirmDelete': true,
+    'sortBy': 'name',
+    'restoreSession': true,
+    // terminal
+    'termFontSize': 13.5,
+    'termShell': '/system/bin/sh',
+    'termInProject': true,
+    'termScrollback': 1000,
+    'termExtraKeys': true,
+    // git (identity used for commits; auth for push/pull)
+    'gitName': 'TermCode',
+    'gitEmail': 'termcode@localhost',
+    'gitUser': '',
+    'gitPass': '',
+    'gitKey': '',
+    'gitKeyPass': '',
+  };
+
+  static Future<Settings> load(SharedPreferences prefs, {Map<String, Object?> extra = const {}}) async {
+    final m = <String, Object?>{...defaults, ...extra};
+    final raw = prefs.getString('settings');
+    if (raw != null) {
+      try {
+        final j = jsonDecode(raw);
+        if (j is Map) {
+          j.forEach((k, v) {
+            if (k is String && defaults.containsKey(k) && v != null) m[k] = v;
+          });
+        }
+      } catch (_) {}
+    }
+    return Settings._(prefs, m);
+  }
+
+  bool b(String k) => _m[k] is bool ? _m[k] as bool : (defaults[k] as bool? ?? false);
+  double d(String k) => _m[k] is num ? (_m[k] as num).toDouble() : ((defaults[k] as num?)?.toDouble() ?? 0);
+  int i(String k) => d(k).round();
+  String s(String k) => _m[k] is String ? _m[k] as String : (defaults[k] as String? ?? '');
+
+  void set(String k, Object v) {
+    _m[k] = v;
+    _prefs.setString('settings', jsonEncode(_m));
+  }
+
+  void reset() {
+    _m
+      ..clear()
+      ..addAll(defaults);
+    _prefs.remove('settings');
+  }
+}

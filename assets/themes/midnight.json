@@ -1,0 +1,36 @@
+{
+  "id": "midnight",
+  "name": "Midnight",
+  "brightness": "dark",
+  "colors": {
+    "bg": "#0B1020",
+    "surface": "#121A2E",
+    "neutral": "#172036",
+    "neutralActive": "#1F2B47",
+    "chip": "#1B2540",
+    "chipActive": "#26345A",
+    "ink": "#E6EBFA",
+    "muted": "#8E9AC0",
+    "hint": "#5D6A92",
+    "icon": "#AEB9DD",
+    "disabled": "#3A4468",
+    "border": "#232F52",
+    "divider": "#1A2442",
+    "danger": "#FF6B7A",
+    "btnBg": "#E6EBFA",
+    "btnFg": "#0B1020",
+    "scrim": "#B3000000",
+    "shadow": "#40000000",
+    "handle": "#6EA8FF",
+    "lineHighlight": "#0FFFFFFF"
+  },
+  "syntax": {
+    "keyword": "#82AAFF",
+    "type": "#7FDBCA",
+    "string": "#C3E88D",
+    "number": "#F78C6C",
+    "comment": "#5D6A92",
+    "meta": "#FFCB6B",
+    "literal": "#FF9CAC"
+  }
+}

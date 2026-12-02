@@ -1,0 +1,36 @@
+{
+  "id": "amoled",
+  "name": "Amoled",
+  "brightness": "dark",
+  "colors": {
+    "bg": "#000000",
+    "surface": "#0A0A0A",
+    "neutral": "#121212",
+    "neutralActive": "#1C1C1C",
+    "chip": "#1A1A1A",
+    "chipActive": "#262626",
+    "ink": "#F2F2F2",
+    "muted": "#9A9A9A",
+    "hint": "#6B6B6B",
+    "icon": "#BDBDBD",
+    "disabled": "#444444",
+    "border": "#222222",
+    "divider": "#1A1A1A",
+    "danger": "#FF5C5C",
+    "btnBg": "#F2F2F2",
+    "btnFg": "#000000",
+    "scrim": "#CC000000",
+    "shadow": "#40000000",
+    "handle": "#4DA3FF",
+    "lineHighlight": "#0DFFFFFF"
+  },
+  "syntax": {
+    "keyword": "#4DA3FF",
+    "type": "#36D1C4",
+    "string": "#8BE28B",
+    "number": "#FFB454",
+    "comment": "#666666",
+    "meta": "#8BE28B",
+    "literal": "#4DA3FF"
+  }
+}

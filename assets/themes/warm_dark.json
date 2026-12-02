@@ -1,0 +1,36 @@
+{
+  "id": "warm_dark",
+  "name": "Warm Dark",
+  "brightness": "dark",
+  "colors": {
+    "bg": "#0F0E0D",
+    "surface": "#181715",
+    "neutral": "#1E1C1A",
+    "neutralActive": "#292623",
+    "chip": "#272422",
+    "chipActive": "#322F2C",
+    "ink": "#F4F1EC",
+    "muted": "#A39E96",
+    "hint": "#77726B",
+    "icon": "#BDB8B0",
+    "disabled": "#4D4944",
+    "border": "#2B2825",
+    "divider": "#24211F",
+    "danger": "#FF6B61",
+    "btnBg": "#F4F1EC",
+    "btnFg": "#0F0E0D",
+    "scrim": "#B3000000",
+    "shadow": "#40000000",
+    "handle": "#5C9BFF",
+    "lineHighlight": "#0DFFFFFF"
+  },
+  "syntax": {
+    "keyword": "#7BA8FF",
+    "type": "#6CC4E4",
+    "string": "#A6D98B",
+    "number": "#E8A862",
+    "comment": "#77726B",
+    "meta": "#A6D98B",
+    "literal": "#7BA8FF"
+  }
+}
