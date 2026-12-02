@@ -1,9 +1,11 @@
-import 'dart:convert';
+import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
 import '../config/app_paths.dart';
+import 'tar_extract.dart';
 
 /// States of the built-in Ubuntu (proot) container.
 enum UbuntuState { missing, installing, ready, failed }
@@ -59,9 +61,35 @@ class UbuntuService extends ChangeNotifier {
     if (deviceAbi != null && deviceAbi.isNotEmpty) abi = deviceAbi;
     _nativeDir = nativeLibraryDir;
     if (ready) {
-      state = UbuntuState.ready;
-      notifyListeners();
+      if (_markerIsHealthy) {
+        state = UbuntuState.ready;
+        notifyListeners();
+      } else {
+        // a marker without a working rootfs is the fingerprint of a damaged
+        // installation (a partial/broken unpack): offer a clean reinstall
+        // instead of launching a broken container
+        state = UbuntuState.missing;
+        notifyListeners();
+      }
     }
+  }
+
+  /// Cheap marker sanity check: the files the terminal and dpkg need must
+  /// exist. A damaged rootfs should not be treated as "ready".
+  bool get _markerIsHealthy {
+    const needed = [
+      'usr/bin/bash',
+      'usr/bin/env',
+      'usr/bin/dpkg',
+      'var/lib/dpkg/status',
+    ];
+    for (final n in needed) {
+      if (FileSystemEntity.typeSync('$rootfs/$n') ==
+          FileSystemEntityType.notFound) {
+        return false;
+      }
+    }
+    return true;
   }
 
   String? _nativeDir;
@@ -105,19 +133,31 @@ class UbuntuService extends ChangeNotifier {
             '(rebuild the APK so jniLibs are packaged).';
       }
       Directory(_root).createSync(recursive: true);
+      // installing (re)invalidates any previous installation: a crash midway
+      // must leave a clean "not ready" state, not a damaged-but-marked one
+      final markerFile = File(marker);
+      if (markerFile.existsSync()) markerFile.deleteSync();
 
-      // download the rootfs (or reuse a previous download)
+      // download the rootfs (or reuse a previous, complete download)
       final tgz = File(_downloadFile);
-      if (!tgz.existsSync() || tgz.lengthSync() < 1024 * 1024) {
+      if (!tgz.existsSync() || !_tgzLooksComplete(tgz)) {
+        if (tgz.existsSync()) tgz.deleteSync();
         _setProgress('Downloading Ubuntu $_ubuntuVersion…');
         await _download(_rootfsUrl, tgz);
       }
 
+      // never unpack on top of an older (possibly damaged) attempt
       _setProgress('Extracting Ubuntu…');
-      Directory(rootfs).createSync(recursive: true);
+      await _wipeDir(rootfs);
       final ok = await _extractTarGz(tgz.path, rootfs);
-      if (!ok || !Directory('$rootfs/usr/bin').existsSync()) {
+      if (!ok) {
         throw 'The Ubuntu image could not be unpacked.';
+      }
+
+      _setProgress('Verifying Ubuntu…');
+      final problems = await _rootfsProblems(rootfs, scanAll: true);
+      if (problems != null) {
+        throw 'The Ubuntu image is incomplete ($problems).';
       }
 
       _setProgress('Finishing setup…');
@@ -141,12 +181,49 @@ class UbuntuService extends ChangeNotifier {
     }
   }
 
+  /// A gzip that does not decode cleanly is a truncated/failed download —
+  /// redownload instead of failing to unpack forever.
+  bool _tgzLooksComplete(File tgz) {
+    try {
+      final len = tgz.lengthSync();
+      if (len < 1024 * 1024) return false;
+      // cheap structural check: gzip magic + the final CRC/size trailer,
+      // which is only present when the stream reached its real end.
+      final raf = tgz.openSync();
+      try {
+        raf.setPositionSync(0);
+        final head = raf.readSync(2);
+        if (head.length < 2 || head[0] != 0x1f || head[1] != 0x8b) {
+          return false;
+        }
+        raf.setPositionSync(len - 8);
+        final trailer = raf.readSync(8);
+        if (trailer.length < 8) return false;
+        final size = trailer[4] |
+            (trailer[5] << 8) |
+            (trailer[6] << 16) |
+            (trailer[7] << 24);
+        return size > 0 && size % 512 == 0; // tar archives are 512-aligned
+      } finally {
+        raf.closeSync();
+      }
+    } catch (_) {
+      return false;
+    }
+  }
+
   void _setProgress(String s) {
     progress = s;
     notifyListeners();
   }
 
   Future<void> _download(String url, File dest) async {
+    // A direct download would leave a truncated file behind when the app
+    // is closed mid-transfer — and that partial file would then "exist",
+    // so every retry would unpack garbage. Download to .part, rename once
+    // the server says it is done.
+    final part = File('${dest.path}.part');
+    if (part.existsSync()) part.deleteSync();
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
     try {
       final req = await client.getUrl(Uri.parse(url));
@@ -156,7 +233,7 @@ class UbuntuService extends ChangeNotifier {
         throw 'Download failed (HTTP ${res.statusCode}).';
       }
       final total = res.contentLength > 0 ? res.contentLength : 27660560;
-      final sink = dest.openSync(mode: FileMode.write);
+      final sink = part.openSync(mode: FileMode.write);
       var got = 0;
       try {
         await for (final chunk in res) {
@@ -170,89 +247,167 @@ class UbuntuService extends ChangeNotifier {
         sink.flushSync();
         sink.closeSync();
       }
+      if (total > 0 && got != total) {
+        throw 'Download stopped early ($got of $total bytes).';
+      }
+      part.renameSync(dest.path);
       progressValue = null;
     } finally {
+      if (part.existsSync() && !dest.existsSync()) {
+        // failed transfer: drop the partial file so a retry starts clean
+        try {
+          part.deleteSync();
+        } catch (_) {}
+      }
       client.close();
     }
   }
 
-  /// Native tar first (fast, keeps symlinks + exec bits), Dart fallback.
+  /// Unpacks the rootfs: a real tar binary when the device has one (fast
+  /// and exact), then the pure-Dart extractor in a background isolate.
+  /// Every path is validated afterwards — a tar that leaves junk like
+  /// "PaxHeaders" directories or misses dpkg's database is not accepted,
+  /// and the next candidate gets a clean slate.
   Future<bool> _extractTarGz(String tgz, String dest) async {
-    for (final shell in const ['/system/bin/sh', '/bin/sh']) {
+    Directory(dest).createSync(recursive: true);
+
+    // Candidate tar invocations: toybox (Android's busybox-style
+    // multi-binary) under its known paths, then whatever "tar" is on PATH.
+    // --no-same-owner: an Android app cannot chown anyway, and a tar that
+    // fails hard on that produces a broken extraction.
+    final candidates = <List<String>>[
+      ['/system/bin/toybox', 'tar', '--no-same-owner', '-xzf', tgz, '-C', dest],
+      ['/system/bin/toybox', 'tar', '-xzf', tgz, '-C', dest],
+      ['/system/bin/busybox', 'tar', '--no-same-owner', '-xzf', tgz, '-C', dest],
+      ['tar', '--no-same-owner', '-xzf', tgz, '-C', dest],
+      ['tar', '-xzf', tgz, '-C', dest],
+    ];
+    for (final cmd in candidates) {
       try {
-        final r = await Process.run(
-            shell, ['-c', 'tar -xzf "\$1" -C "\$2"', 'tar', tgz, dest]);
-        if (r.exitCode == 0 && Directory('$dest/usr/bin').existsSync()) {
-          return true;
-        }
+        final r = await Process.run(cmd.first, cmd.sublist(1));
+        if (r.exitCode != 0) continue;
+        final problems = await _rootfsProblems(dest, scanAll: true);
+        if (problems == null) return true;
+        debugPrint('tar ${cmd.first}: $problems');
       } catch (_) {}
+      // half-extracted (or junk-extracted): reset before trying the next
+      await _wipeDir(dest);
     }
-    // pure Dart fallback (symlinks may materialise as files on some devices)
+
+    // Pure-Dart fallback: correct tar semantics (PAX/GNU records, links,
+    // modes) in a background isolate, with progress reported to the UI.
     try {
-      final bytes = File(tgz).readAsBytesSync();
-      final tarBytes = GZipCodec().decode(bytes);
-      var pos = 0;
-      while (pos + 512 <= tarBytes.length) {
-        final header = tarBytes.sublist(pos, pos + 512);
-        if (header.every((b) => b == 0)) break;
-        var name = _tarString(header, 0, 100);
-        final prefix = _tarString(header, 345, 155);
-        if (prefix.isNotEmpty) name = '$prefix/$name';
-        final size = int.parse(_tarString(header, 124, 12).trim().isEmpty
-            ? '0'
-            : _tarString(header, 124, 12).trim(), radix: 8);
-        final type = header[156];
-        final link = _tarString(header, 157, 100);
-        final mode = int.tryParse(_tarString(header, 100, 8).trim(), radix: 8) ?? 0;
-        pos += 512;
-        final dataEnd = pos + size;
-        final path = '$dest/$name';
-        if (name.isEmpty) {
-          pos = dataEnd;
-          continue;
-        }
-        try {
-          if (type == 0x32 || type == 0x31) {
-            // '2' symlink / '1' hardlink
-            final l = Link(path);
-            if (FileSystemEntity.typeSync(path, followLinks: false) ==
-                FileSystemEntityType.notFound) {
-              l.createSync(link, recursive: false);
-            }
-          } else if (type == 0x35) {
-            // '5' directory
-            Directory(path).createSync(recursive: true);
-          } else {
-            // '0' / '\0' regular file (and anything else with data)
-            File(path).parent.createSync(recursive: true);
-            File(path).writeAsBytesSync(tarBytes.sublist(pos, dataEnd), flush: true);
-            if ((mode & 73) != 0) await _chmod(path, '755');
-          }
-        } catch (_) {}
-        pos = (dataEnd + 511) ~/ 512 * 512;
-      }
-      return Directory('$dest/usr/bin').existsSync();
-    } catch (_) {
+      final report = await _runExtractorIsolate(tgz, dest);
+      debugPrint('tar extract: $report');
+      return report.ok;
+    } catch (e) {
+      debugPrint('tar extract failed: $e');
       return false;
     }
   }
 
-  String _tarString(List<int> b, int start, int len) {
-    var end = start;
-    final stop = start + len;
-    while (end < stop && b[end] != 0) {
-      end++;
-    }
-    return utf8.decode(b.sublist(start, end), allowMalformed: true);
+  /// Runs [TarExtractor] in a background isolate so the UI keeps running
+  /// while ~20 000 entries are unpacked (the old version froze the app,
+  /// which made the install look stuck and prompted re-downloads).
+  Future<TarExtractReport> _runExtractorIsolate(String tgz, String dest) async {
+    final port = ReceivePort();
+    final completer = Completer<TarExtractReport>();
+    Isolate? isolate;
+    await Isolate.spawn(
+      (List<Object> args) async {
+        final send = args[2] as SendPort;
+        final extractor = TarExtractor(args[1] as String,
+            onProgress: (entries, bytes) => send.send([entries, bytes]));
+        try {
+          send.send(await extractor.extractGzFile(args[0] as String));
+        } catch (e) {
+          send.send('$e');
+        }
+      },
+      [tgz, dest, port.sendPort],
+      onError: port.sendPort,
+      onExit: port.sendPort,
+    ).then<void>((i) => isolate = i);
+    late final StreamSubscription sub;
+    sub = port.listen((msg) {
+      if (msg is TarExtractReport) {
+        if (!completer.isCompleted) completer.complete(msg);
+      } else if (msg is String) {
+        if (!completer.isCompleted) completer.completeError(StateError(msg));
+      } else if (msg is List && msg[0] is int) {
+        // progress update: [entries, bytes]
+        progress = 'Extracting Ubuntu… ${msg[0]} entries';
+        notifyListeners();
+      } else if (msg is List) {
+        // onError payload: [error, stackTrace]
+        if (!completer.isCompleted) completer.completeError(StateError('${msg[0]}'));
+      } else if (msg is int) {
+        // the isolate exited without delivering a report: fatal either way
+        if (!completer.isCompleted) {
+          completer.completeError(StateError('extractor exited with $msg'));
+        }
+      }
+      if (completer.isCompleted) {
+        sub.cancel();
+        port.close();
+        isolate?.kill(priority: Isolate.immediate);
+      }
+    });
+    return completer.future;
   }
 
-  /// Shell chmod for the pure-Dart tar fallback (exec bits keep binaries
-  /// runnable inside the container).
-  Future<void> _chmod(String path, String mode) async {
+  /// Deletes a directory tree through the shell: rm -rf is dramatically
+  /// faster than Dart's recursive delete on ~20 000 files.
+  Future<void> _wipeDir(String path) async {
+    if (!Directory(path).existsSync()) return;
+    for (final shell in const ['/system/bin/sh', '/bin/sh']) {
+      try {
+        final r = await Process.run(
+            shell, ['-c', 'rm -rf "\$1"', 'rm', path]);
+        if (r.exitCode == 0) return;
+      } catch (_) {}
+    }
+    // fallback (and for tests on the desktop): Dart's own delete
+    Directory(path).deleteSync(recursive: true);
+  }
+
+  /// Returns null when the rootfs looks complete and clean, or a short
+  /// description of what is wrong. [scanAll] also walks the whole tree for
+  /// "PaxHeaders" junk — the signature of an extractor that treats PAX
+  /// metadata records as real files (the previous bug).
+  static Future<String?> _rootfsProblems(String rootfs,
+      {bool scanAll = false}) async {
+    List<String> checkDir(String rel, List<String> names) {
+      final out = <String>[];
+      for (final n in names) {
+        final p = '$rootfs/$rel/$n';
+        final t = FileSystemEntity.typeSync(p);
+        if (t == FileSystemEntityType.notFound) out.add(n);
+      }
+      return out;
+    }
+
+    final missing = <String>[
+      ...checkDir('', ['usr', 'etc', 'var', 'bin', 'root']),
+      ...checkDir('usr/bin', ['bash', 'env', 'dpkg', 'apt-get']),
+      ...checkDir('var/lib/dpkg', ['status']),
+      ...checkDir('etc/dpkg', ['dpkg.cfg']),
+    ];
+    if (missing.isNotEmpty) return 'missing ${missing.take(3).join(', ')}';
+    if (!scanAll) return null;
     try {
-      await Process.run(
-          '/system/bin/sh', ['-c', 'chmod $mode "\$1"', 'chmod', path]);
+      final junk = await Isolate.run(() {
+        var found = 0;
+        final it = Directory(rootfs).listSync(recursive: true, followLinks: false);
+        for (final e in it) {
+          final n = e.path.split('/').last;
+          if (n.startsWith('PaxHeaders') || n.startsWith('@PaxHeader')) found++;
+        }
+        return found;
+      });
+      if (junk > 0) return 'PaxHeaders junk x$junk';
     } catch (_) {}
+    return null;
   }
 
   /// DNS + shell niceties inside the container.
@@ -339,6 +494,13 @@ case "$-" in *i*)
     return [
       _prootBin,
       '--kill-on-exit',
+      // Android's SELinux policy denies link(2)/linkat(2) to every app
+      // ("do not allow untrusted_app to hard link to any files"), so dpkg's
+      // status backup — link("/var/lib/dpkg/status", "…/status-old") — fails
+      // with EACCES even though touch/cp/mv work. --link2symlink makes proot
+      // rewrite guest hard links into copy+symlink pairs, which dpkg, apt
+      // and coreutils see through completely.
+      '--link2symlink',
       '-r', rootfs,
       '-0',
       '-w', workDir,

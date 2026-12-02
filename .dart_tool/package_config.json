@@ -375,7 +375,7 @@
     },
     {
       "name": "re_editor",
-      "rootUri": "file:///home/dev/.pub-cache/hosted/pub.dev/re_editor-0.10.0",
+      "rootUri": "../packages/re_editor",
       "packageUri": "lib/",
       "languageVersion": "2.17"
     },
@@ -483,7 +483,7 @@
     },
     {
       "name": "vector_math",
-      "rootUri": "file:///home/dev/.pub-cache/hosted/pub.dev/vector_math-2.4.3",
+      "rootUri": "file:///home/dev/.pub-cache/hosted/pub.dev/vector_math-2.4.4",
       "packageUri": "lib/",
       "languageVersion": "3.10"
     },
@@ -531,7 +531,7 @@
     },
     {
       "name": "xterm",
-      "rootUri": "file:///home/dev/.pub-cache/hosted/pub.dev/xterm-4.0.0",
+      "rootUri": "../packages/xterm",
       "packageUri": "lib/",
       "languageVersion": "3.0"
     },

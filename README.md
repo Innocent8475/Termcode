@@ -32,7 +32,13 @@ server need dart:io / FFI, so there is no web build.
   the APK, rootfs downloaded on first open, ~26 MB). Your storage is mounted
   at /shared, and the Ubuntu home itself is browsable in the app:
   Open from → Ubuntu (app-private, other apps can't see it; symlinks show).
-  Until Ubuntu is installed the terminal shows the installer. The rootfs
+  The rootfs unpacker understands PAX/GNU tar records (no "PaxHeaders" junk
+  is ever extracted), validates key files and modes before the container is
+  marked ready, and unpacks in a background isolate with live progress.
+  proot runs with --link2symlink because Android SELinux denies apps the
+  link(2) syscall dpkg uses for its status database backup — with it, apt,
+  dpkg and the toolchain behave exactly like on a real system. Until Ubuntu
+  is installed the terminal shows the installer. The rootfs
   lives in the app's internal storage (/data/data/<package>/files) — the
   shared Android/data folder is noexec and case-insensitive, so proot can't
   run from there. To keep executing binaries from internal storage the app
