@@ -35,7 +35,12 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        // Exec-from-app-data: since Android 10, SELinux blocks execve() of
+        // files in the app's data directory for apps targeting API 29+ (W^X).
+        // The downloaded Ubuntu rootfs must run from /data/data, so the app
+        // targets API 28 — the same proven approach Termux uses. This only
+        // affects install-time platform rules; compileSdk stays current.
+        targetSdk = 28
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`

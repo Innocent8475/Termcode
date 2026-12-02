@@ -12,7 +12,11 @@ enum UbuntuState { missing, installing, ready, failed }
 ///
 /// proot + loader (+ libtalloc, libandroid-shmem) ship inside the APK as
 /// jniLibs (extracted by the system, executable). The Ubuntu rootfs is
-/// downloaded on first use (~28 MB) and unpacked into the app folder.
+/// downloaded on first use (~26 MB) and unpacked into the app's internal
+/// storage (/data/data/…): unlike the shared external app folder it is
+/// case-sensitive and — thanks to the API 28 target — executable, so the
+/// container actually runs. Only this app can see those files; the Ubuntu
+/// home is exposed in the file browser through [home].
 class UbuntuService extends ChangeNotifier {
   UbuntuState state = UbuntuState.missing;
   String progress = '';
@@ -28,6 +32,11 @@ class UbuntuService extends ChangeNotifier {
 
   String get _root => '${AppPaths.root}/ubuntu';
   String get rootfs => '$_root/rootfs';
+
+  /// The container's home (/root). Shown in the file browser under
+  /// "Open from → Ubuntu" — app-private, so only TermCode can browse it.
+  String get home => '$rootfs/root';
+
   String get tools => '$_root/tools';
   String get marker => '$_root/.ready';
 
@@ -116,7 +125,7 @@ class UbuntuService extends ChangeNotifier {
       await _configure();
 
       File(marker).writeAsStringSync(DateTime.now().toIso8601String());
-      // keep the tarball around? It is 28 MB; delete to save space.
+      // keep the tarball around? It is ~26 MB; delete to save space.
       if (tgz.existsSync()) tgz.deleteSync();
       state = UbuntuState.ready;
       _setProgress('Ready');
@@ -292,11 +301,17 @@ case "$-" in *i*)
       '-b', '/storage/emulated/0',
       '-b', '/storage/emulated/0:/sdcard',
     ];
-    // start in the opened folder when it is in shared storage
+    // start in the opened folder: shared storage maps to /sdcard, a folder
+    // inside the rootfs maps to its own path within the container
     var workDir = '/root';
-    if (cwd != null && cwd.startsWith('/storage/emulated/0')) {
-      final sub = cwd.substring('/storage/emulated/0'.length);
-      workDir = '/sdcard${sub.isEmpty ? '' : sub}';
+    if (cwd != null) {
+      if (cwd.startsWith('/storage/emulated/0')) {
+        final sub = cwd.substring('/storage/emulated/0'.length);
+        workDir = '/sdcard${sub.isEmpty ? '' : sub}';
+      } else if (cwd.startsWith(rootfs)) {
+        final sub = cwd.substring(rootfs.length);
+        workDir = sub.isEmpty ? '/' : sub;
+      }
     }
     return [
       _prootBin,
@@ -344,6 +359,7 @@ case "$-" in *i*)
         '\r\n'
         'This is a real Ubuntu userland. Your Android storage is mounted at '
         '\x1b[1m/sdcard\x1b[0m.\r\n'
+        'Your Ubuntu home is in the file browser: \x1b[1mOpen from → Ubuntu\x1b[0m.\r\n'
         'Useful commands:\r\n'
         '  \x1b[1mapt update && apt upgrade -y\x1b[0m   refresh packages\r\n'
         '  \x1b[1mapt install <package>\x1b[0m          install software (python3, nodejs, git…)\r\n'

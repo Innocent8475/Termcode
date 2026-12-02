@@ -1,8 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Editor: all-files access for the file tree, network for FTP/SFTP/git. -->
+    <!-- Editor: file access for the tree, network for FTP/SFTP/git.
+         The app targets API 28 (so the Ubuntu rootfs in /data/data can be
+         executed), which makes the classic READ/WRITE storage permissions
+         grant full shared-storage access on every Android version; MANAGE
+         keeps "All files access" working on Android 11+. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="TermCode"

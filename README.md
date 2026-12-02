@@ -30,14 +30,21 @@ server need dart:io / FFI, so there is no web build.
   commits made here are byte-perfect and verified with real git.
 - Terminal: bash inside an Ubuntu 22.04 container (proot + loader bundled in
   the APK, rootfs downloaded on first open, ~26 MB). Your storage is mounted
-  at /sdcard. Until Ubuntu is installed the terminal shows the installer.
-  proot runs straight from the APK's native library folder (Android 10+
-  compatible).
+  at /sdcard, and the Ubuntu home itself is browsable in the app:
+  Open from → Ubuntu (app-private, other apps can't see it). Until Ubuntu is
+  installed the terminal shows the installer. The rootfs lives in the app's
+  internal storage (/data/data/<package>/files) — the shared Android/data
+  folder is noexec and case-insensitive, so proot can't run from there. To
+  keep executing binaries from internal storage the app targets API 28
+  (Android 10+ blocks that for API 29+ targets — the same reason Termux
+  targets 28); compileSdk stays current. On Android 6+ the storage permission
+  is the classic one-tap dialog; "All files access" remains as fallback.
 - Preview: local HTTP server + WebView for HTML/SVG/Markdown, reload on save,
   console, device widths.
 - JSON driven UI: `assets/config/app_config.json` (radii, sizes, spacing,
-  motion), `assets/themes/*.json`. Editable copies live in the app folder
-  (`Android/data/<package>/files/config` and `/themes`); About > Reload applies
+  motion), `assets/themes/*.json`. Editable copies live in the app's private
+  folder (`/data/data/<package>/files/config` and `/themes`, reached via
+  Open from → Ubuntu → up, or `adb shell run-as`); About > Reload applies
   them.
 
 ## Layout

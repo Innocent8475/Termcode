@@ -72,6 +72,12 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
 
   Future<void> _enter(StorageSource s, {String? path}) async {
     final app = AppScope.read(context);
+    if (s.kind == SourceKind.ubuntu && !app.ubuntu.ready) {
+      showToast(context,
+          'Ubuntu is not installed yet — open the terminal once (about 26 MB) '
+          'and its home appears here.');
+      return;
+    }
     FileService svc;
     try {
       svc = app.serviceFor(s);
@@ -448,13 +454,19 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
         ),
         for (final s in sources)
           card(
-            s.kind == SourceKind.ftp
-                ? IconsaxPlusBroken.cloud_connection
-                : IconsaxPlusBroken.mobile,
+            switch (s.kind) {
+              SourceKind.ftp => IconsaxPlusBroken.cloud_connection,
+              SourceKind.ubuntu => IconsaxPlusBroken.cpu,
+              _ => IconsaxPlusBroken.mobile,
+            },
             s.label,
             s.subtitle,
             () => _enter(s),
-            badge: s.kind == SourceKind.ftp ? 'FTP' : null,
+            badge: switch (s.kind) {
+              SourceKind.ftp => 'FTP',
+              SourceKind.ubuntu => 'proot',
+              _ => null,
+            },
           ),
         card(IconsaxPlusBroken.add, 'Add FTP connection', 'Termux or any FTP server', () async {
           await pushPage(context, const ConnectionFormPage());

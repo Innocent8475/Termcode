@@ -264,7 +264,9 @@ class TerminalSettingsPage extends StatelessWidget {
         builder: (context, _) => SGroup(
           label: 'Ubuntu (proot)',
           footer: 'The terminal runs bash inside an Ubuntu 22.04 container '
-              '(downloaded once, ~26 MB). Android storage is mounted at /sdcard.',
+              '(downloaded once, ~26 MB) in the app\'s private storage. '
+              'Android storage is mounted at /sdcard; the Ubuntu home is in '
+              'the file browser under Open from → Ubuntu.',
           rows: [
             SInfo(
               icon: IconsaxPlusBroken.cpu,

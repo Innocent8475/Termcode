@@ -135,6 +135,7 @@ class AppState extends ChangeNotifier {
   // ---------------------------------------------------------------- sources
   final List<FtpConnection> connections = [];
   LocalFileService? _local;
+  LocalFileService? _ubuntuFs;
   final Map<String, FileService> _ftp = {};
   MemoryFileService? _demo;
 
@@ -171,14 +172,22 @@ class AppState extends ChangeNotifier {
   }
 
   List<StorageSource> get sources => [
-        if (realStorage)
+        if (realStorage) ...[
           const StorageSource(
             id: 'internal',
             kind: SourceKind.internal,
             label: 'Internal storage',
             subtitle: '/storage/emulated/0',
-          )
-        else
+          ),
+          StorageSource(
+            id: 'ubuntu',
+            kind: SourceKind.ubuntu,
+            label: 'Ubuntu',
+            subtitle: ubuntu.ready
+                ? 'Terminal home · only this app can see it'
+                : 'Not installed — open the terminal to set it up',
+          ),
+        ] else
           const StorageSource(
             id: 'demo',
             kind: SourceKind.demo,
@@ -199,6 +208,14 @@ class AppState extends ChangeNotifier {
     switch (s.kind) {
       case SourceKind.internal:
         return _local ??= LocalFileService();
+      case SourceKind.ubuntu:
+        // Browses the container's /root directly — same files the terminal
+        // sees. Needs no storage permission: the files belong to the app.
+        return _ubuntuFs ??= LocalFileService(
+              rootPath: ubuntu.home,
+              id: 'ubuntu',
+              label: 'Ubuntu',
+            );
       case SourceKind.demo:
         return _demo ??= MemoryFileService();
       case SourceKind.ftp:

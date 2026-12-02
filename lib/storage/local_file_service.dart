@@ -5,16 +5,22 @@ import 'fs_entry.dart';
 import 'file_service.dart';
 import '../utils/paths.dart';
 
-/// Real Android storage through dart:io. Needs "All files access".
+/// Real device storage through dart:io. The default instance is the shared
+/// internal storage (needs storage permission); rooted at the Ubuntu
+/// container home it needs no permission at all (app-private files).
 class LocalFileService implements FileService {
-  LocalFileService({this.rootPath = '/storage/emulated/0'});
+  LocalFileService({
+    this.rootPath = '/storage/emulated/0',
+    this.id = 'internal',
+    this.label = 'Internal storage',
+  });
 
   @override
   final String rootPath;
   @override
-  String get id => 'internal';
+  final String id;
   @override
-  String get label => 'Internal storage';
+  final String label;
 
   @override
   Future<List<FsEntry>> list(String path) async {
