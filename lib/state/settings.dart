@@ -18,7 +18,7 @@ class Settings {
     // editor
     'editorFont': 'JetBrainsMono',
     'editorFontWeight': 'normal',
-    'fontSize': 14.5,
+    'fontSize': 14,
     'lineHeight': 1.5,
     'tabSize': 2,
     'wordWrap': false,
@@ -39,13 +39,11 @@ class Settings {
     'sortBy': 'name',
     'restoreSession': true,
     // terminal
-    'termFontSize': 13.5,
+    'termFontSize': 12,
     'termUseAppFont': true,
     'termFont': 'JetBrainsMono',
     'termFontWeight': 'normal',
     'termWordWrap': true,
-    'termShell': '/system/bin/sh',
-    'termInProject': true,
     'termScrollback': 1000,
     'termExtraKeys': true,
     // git (identity used for commits; auth for push/pull)
@@ -57,6 +55,14 @@ class Settings {
     'gitKeyPass': '',
   };
 
+  /// Values the defaults moved away from: a stored value that still equals
+  /// an old default moves to the new one, so existing installs pick up the
+  /// new font sizes (a deliberate 14.5 stays 14.5).
+  static final Map<String, Map<double, double>> _defaultMigrations = {
+    'fontSize': {14.5: 14},
+    'termFontSize': {13.5: 12},
+  };
+
   static Future<Settings> load(SharedPreferences prefs, {Map<String, Object?> extra = const {}}) async {
     final m = <String, Object?>{...defaults, ...extra};
     final raw = prefs.getString('settings');
@@ -65,7 +71,12 @@ class Settings {
         final j = jsonDecode(raw);
         if (j is Map) {
           j.forEach((k, v) {
-            if (k is String && defaults.containsKey(k) && v != null) m[k] = v;
+            if (k is String && defaults.containsKey(k) && v != null) {
+              if (v is num && _defaultMigrations[k]?[v.toDouble()] != null) {
+                v = _defaultMigrations[k]![v.toDouble()];
+              }
+              m[k] = v;
+            }
           });
         }
       } catch (_) {}

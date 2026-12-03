@@ -441,6 +441,24 @@ case "$-" in *i*)
       File('$rootfs/root/.profile').writeAsStringSync(
           '[ -n "\$BASH_VERSION" ] && [ -f \$HOME/.bashrc ] && . \$HOME/.bashrc\n');
     } catch (_) {}
+    ensureSharedLink();
+  }
+
+  /// Makes `/shared` a real symlink in the rootfs so it shows up in the
+  /// in-app file browser (a proot bind mount alone is invisible there):
+  /// `shared -> /storage/emulated/0` resolves on the host — and inside the
+  /// container through the /storage/emulated/0 bind. One lives at the
+  /// container root (Ubuntu/shared), one in the home the browser opens.
+  void ensureSharedLink() {
+    if (!ready) return;
+    for (final dir in [rootfs, '$rootfs/root']) {
+      try {
+        final link = Link('$dir/shared');
+        final t = FileSystemEntity.typeSync(link.path, followLinks: false);
+        if (t != FileSystemEntityType.notFound) continue; // already there
+        link.createSync('/storage/emulated/0');
+      } catch (_) {}
+    }
   }
 
   // ------------------------------------------------------------- launching
@@ -471,13 +489,16 @@ case "$-" in *i*)
   /// Builds the argv for flutter_pty to start Ubuntu bash via proot.
   /// [cwd] is the host directory to start in (mapped inside the container).
   List<String> launchArgs({String? cwd, Map<String, String> env = const {}}) {
-    // Android shared storage is reachable at /shared inside the container.
+    // Android shared storage is reachable at /shared inside the container,
+    // and also at its normal path /storage/emulated/0 (what Termux users
+    // expect when they cd around).
     final binds = [
       '-b', '/dev',
       '-b', '/proc',
       '-b', '/sys',
       '-b', '/system',
       '-b', '/storage/emulated/0:/shared',
+      '-b', '/storage/emulated/0:/storage/emulated/0',
     ];
     // start in the opened folder: shared storage maps to /shared, a folder
     // inside the rootfs maps to its own path within the container
@@ -614,17 +635,15 @@ case "$-" in *i*)
 
   /// The welcome text shown once per terminal session.
   String get welcome {
-    return '\x1b[1;32mTermCode Ubuntu $_ubuntuVersion LTS\x1b[0m \x1b[2m(proot on '
-        'Android)\x1b[0m\r\n'
+    const b = '\x1b[1;32m', d = '\x1b[1;34m', r = '\x1b[0m', m = '\x1b[2m';
+    return '${b}Welcome to Ubuntu Linux in TermCode!$r\r\n'
         '\r\n'
-        'This is a real Ubuntu userland. Your Android storage is mounted at '
-        '\x1b[1m/shared\x1b[0m.\r\n'
-        'Your Ubuntu home is in the file browser: \x1b[1mOpen from → Ubuntu\x1b[0m.\r\n'
-        'Useful commands:\r\n'
-        '  \x1b[1mapt update && apt upgrade -y\x1b[0m   refresh packages\r\n'
-        '  \x1b[1mapt install <package>\x1b[0m          install software (python3, nodejs, git…)\r\n'
-        '  \x1b[1mcd /shared\x1b[0m                    jump to Android storage\r\n'
-        '  \x1b[1mexit\x1b[0m                          close this shell\r\n'
+        'Working with packages:\r\n'
+        '\r\n'
+        ' $m-$r Search:    ${d}apt search <query>$r\r\n'
+        ' $m-$r Install:   ${d}apt install <package>$r\r\n'
+        ' $m-$r Uninstall: ${d}apt remove <package>$r\r\n'
+        ' $m-$r Upgrade:   ${d}apt update && apt upgrade$r\r\n'
         '\r\n';
   }
 

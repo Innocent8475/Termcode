@@ -71,14 +71,29 @@ class _TabsRow extends StatelessWidget {
     final s = AppScope.of(context);
     Widget b(SidebarPanel p, IconData icon) => RoundButton(
         icon: icon, selected: s.panel == p, onTap: () => s.setPanel(p));
-    return Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-      b(SidebarPanel.files, IconsaxPlusBroken.folder_2),
-      b(SidebarPanel.search, IconsaxPlusBroken.search_normal_1),
-      b(SidebarPanel.git, IconsaxPlusBroken.code_circle),
-      b(SidebarPanel.outline, IconsaxPlusBroken.hierarchy_2),
-      b(SidebarPanel.recent, IconsaxPlusBroken.clock),
-      RoundButton(icon: IconsaxPlusBroken.more, onTap: () => _showMore(context, onClose)),
-    ]);
+    // Scrollable rail: with all panels (files, search, git, outline, recent,
+    // more) the row used to cram the buttons together on narrow screens —
+    // now it scrolls instead of shrinking.
+    return SizedBox(
+      height: 46,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(vertical: 1),
+        children: [
+          b(SidebarPanel.files, IconsaxPlusBroken.folder_2),
+          const SizedBox(width: 10),
+          b(SidebarPanel.search, IconsaxPlusBroken.search_normal_1),
+          const SizedBox(width: 10),
+          b(SidebarPanel.git, IconsaxPlusBroken.code_circle),
+          const SizedBox(width: 10),
+          b(SidebarPanel.outline, IconsaxPlusBroken.hierarchy_2),
+          const SizedBox(width: 10),
+          b(SidebarPanel.recent, IconsaxPlusBroken.clock),
+          const SizedBox(width: 10),
+          RoundButton(icon: IconsaxPlusBroken.more, onTap: () => _showMore(context, onClose)),
+        ],
+      ),
+    );
   }
 }
 

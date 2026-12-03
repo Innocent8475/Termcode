@@ -18,7 +18,10 @@ import '../storage/memory_file_service.dart';
 import '../storage/models.dart';
 import '../storage/permission_service.dart';
 import '../storage/transfer.dart';
+import 'dart:io';
+
 import '../git/repo.dart';
+import '../terminal/keep_alive.dart';
 import '../terminal/term_session.dart';
 import '../terminal/ubuntu_service.dart';
 import '../theme/app_colors.dart';
@@ -29,14 +32,25 @@ import 'settings.dart';
 enum SidebarPanel { files, search, outline, recent, git }
 
 class EditorTab {
-  EditorTab(this.path, this.controller, this.savedText);
+  EditorTab(this.path, this.controller, this.savedText) : viewer = null;
+
+  /// A media tab: no code editing, the editor area shows a viewer instead.
+  EditorTab.media(this.path, this.viewer)
+      : controller = CodeLineEditingController.fromText(''),
+        savedText = '';
+
   final String path;
+
+  /// null for code tabs, 'image' or 'video' for media tabs.
+  final String? viewer;
   final CodeLineEditingController controller;
   String savedText;
   bool dirty = false;
   CodeFindController? find;
   Timer? autosave;
   Timer? _dirtyTimer;
+
+  bool get isMedia => viewer != null;
 
   String get name => baseName(path);
   String get ext => extOf(name);
@@ -64,6 +78,28 @@ const _binaryExt = {
 
 bool isBinaryExt(String ext) => _binaryExt.contains(ext);
 
+/// 'image', 'video' for openable media files, null for everything else.
+String? mediaViewerFor(String path) {
+  switch (extOf(baseName(path))) {
+    case 'png':
+    case 'jpg':
+    case 'jpeg':
+    case 'gif':
+    case 'webp':
+    case 'bmp':
+    case 'ico':
+      return 'image';
+    case 'mp4':
+    case 'mkv':
+    case 'webm':
+    case 'mov':
+    case 'avi':
+    case '3gp':
+      return 'video';
+  }
+  return null;
+}
+
 /// All app state in one ChangeNotifier (no extra state-management dependency).
 class AppState extends ChangeNotifier {
   AppState._(this.prefs, this.config, this.themes, this.configErrors, this.settings)
@@ -81,6 +117,10 @@ class AppState extends ChangeNotifier {
     final s = AppState._(prefs, cfg, loaded.themes, loaded.errors, settings);
     s._loadConnections();
     s._loadRecents();
+    // After an engine restart (app closed while the keep-alive service held
+    // the process alive) the previous engine's shells are headless orphans:
+    // clean them up once, here, before new sessions start.
+    if (s.realStorage) TermKeepAlive.recoverAfterRestart();
     return s;
   }
 
@@ -433,22 +473,34 @@ class AppState extends ChangeNotifier {
     var i = tabs.indexWhere((t) => t.path == path);
     if (i == -1) {
       final f = fs!;
-      final st = await f.stat(path);
-      if ((st?.size ?? 0) > 2 * 1024 * 1024) {
-        throw FsException('File is larger than 2 MB.');
+      final viewer = mediaViewerFor(path);
+      if (viewer != null) {
+        // images/videos open in a viewer tab in the editor area, no size cap
+        final tab = EditorTab.media(path, viewer);
+        tabs.add(tab);
+        i = tabs.length - 1;
+      } else {
+        final st = await f.stat(path);
+        if ((st?.size ?? 0) > 2 * 1024 * 1024) {
+          throw FsException('File is larger than 2 MB.');
+        }
+        if (isBinaryExt(extOf(baseName(path)))) {
+          throw FsException('Binary files cannot be opened in the editor.');
+        }
+        final text = await f.readText(path);
+        final tab = EditorTab(path, CodeLineEditingController.fromText(text, CodeLineOptions(indentSize: settings.i('tabSize'))), text);
+        // The dirty baseline is what the editor actually shows: re_editor
+        // normalises line endings while parsing, so a raw-file baseline
+        // made freshly opened files look "edited" right away.
+        tab.savedText = tab.controller.text;
+        tab.controller.addListener(() => _onEdited(tab));
+        tabs.add(tab);
+        i = tabs.length - 1;
       }
-      if (isBinaryExt(extOf(baseName(path)))) {
-        throw FsException('Binary files cannot be opened in the editor.');
-      }
-      final text = await f.readText(path);
-      final tab = EditorTab(path, CodeLineEditingController.fromText(text, CodeLineOptions(indentSize: settings.i('tabSize'))), text);
-      tab.controller.addListener(() => _onEdited(tab));
-      tabs.add(tab);
-      i = tabs.length - 1;
     }
     activeIndex = i;
     final tab = tabs[i];
-    if (line != null) {
+    if (line != null && !tab.isMedia) {
       tab.controller.selection = CodeLineSelection.collapsed(index: line, offset: col ?? 0);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         Future<void>.delayed(const Duration(milliseconds: 80), () {
@@ -530,6 +582,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> saveTab(EditorTab tab) async {
+    if (tab.isMedia) return; // nothing to save in a viewer tab
     var text = tab.controller.text;
     if (settings.b('trimTrailing')) {
       text = text.split('\n').map((l) => l.replaceFirst(RegExp(r'[ \t]+$'), '')).join('\n');
@@ -776,37 +829,96 @@ class AppState extends ChangeNotifier {
   bool terminalOpen = false;
   double terminalFraction;
   int _termCounter = 0;
+  bool _termsRestored = false;
+  Timer? _termSaveTimer;
 
   TermSession? get currentTerm =>
       activeTerm >= 0 && activeTerm < terms.length ? terms[activeTerm] : null;
 
-  String get _termCwd {
-    if (settings.b('termInProject') && fs is LocalFileService && root != null) return root!;
-    return '/storage/emulated/0';
-  }
-
   /// The Ubuntu container the terminal runs in.
   UbuntuService get ubuntu => UbuntuService.instance;
 
-  /// Creates a terminal session inside the Ubuntu container. Returns null
-  /// while Ubuntu is not set up yet — the terminal drawer then shows the
-  /// installer instead (terminal use is blocked until it is ready).
-  Future<TermSession?> newTerminal() async {
+  /// Creates a terminal session inside the Ubuntu container. [cwd] is the
+  /// host folder to start in (a tree folder via "Open in Terminal", or none
+  /// for the container home). Returns null while Ubuntu is not set up yet —
+  /// the terminal drawer then shows the installer instead.
+  Future<TermSession?> newTerminal({String? cwd, bool showWelcome = true}) async {
     if (!ubuntu.ready) return null;
     await ubuntu.ensureAndroidGroups();
+    ubuntu.ensureSharedLink();
     final t = TermSession('${++_termCounter}', label: 'bash');
     t.terminal.wordWrapMode = settings.b('termWordWrap');
     t.start(
-      argv: ubuntu.launchArgs(cwd: _termCwd),
-      cwd: _termCwd,
+      argv: ubuntu.launchArgs(cwd: cwd),
+      cwd: Directory(cwd ?? ubuntu.home).existsSync() ? (cwd ?? ubuntu.home) : ubuntu.home,
       env: ubuntu.prootEnv(),
     );
-    t.terminal.write(ubuntu.welcome);
-    t.addListener(notifyListeners);
+    if (showWelcome) t.terminal.write(ubuntu.welcome);
+    t.addListener(_onTermChanged);
     terms.add(t);
     activeTerm = terms.length - 1;
     notifyListeners();
+    _syncKeepAlive();
+    _scheduleTermSave();
     return t;
+  }
+
+  /// Restores a previous run's sessions after the app was closed: tabs come
+  /// back with their scrollback and a fresh shell each (the processes
+  /// themselves cannot survive the app process).
+  Future<void> _restoreTerminals() async {
+    if (_termsRestored || !settings.b('restoreSession')) return;
+    _termsRestored = true;
+    final raw = prefs.getString('termSessions');
+    if (raw == null) return;
+    try {
+      final list = jsonDecode(raw) as List;
+      if (list.isEmpty || !ubuntu.ready) return;
+      for (var i = 0; i < list.length && i < 5; i++) {
+        final m = Map<String, dynamic>.from(list[i] as Map);
+        final snap = (m['s'] ?? '') as String;
+        final t = await newTerminal(showWelcome: false);
+        if (t == null) break;
+        if (snap.trim().isNotEmpty) {
+          t.terminal.write('${snap.trimRight()}\r\n');
+        }
+        t.terminal.write(
+            '\x1b[2m— session restored, the shell restarted —\x1b[0m\r\n\r\n');
+        t.terminal.write(ubuntu.welcome);
+      }
+    } catch (_) {}
+  }
+
+  void _scheduleTermSave() {
+    _termSaveTimer?.cancel();
+    _termSaveTimer = Timer(const Duration(seconds: 3), () {
+      if (!realStorage) return;
+      try {
+        if (terms.isEmpty) {
+          prefs.remove('termSessions');
+          return;
+        }
+        final saved = <Map<String, String>>[];
+        for (final t in terms) {
+          var snap = t.snapshot();
+          if (snap.length > 40000) snap = snap.substring(snap.length - 40000);
+          saved.add({'n': t.title, 's': snap});
+        }
+        prefs.setString('termSessions', jsonEncode(saved));
+      } catch (_) {}
+    });
+  }
+
+  void _onTermChanged() {
+    notifyListeners();
+    _scheduleTermSave();
+    if (terms.isNotEmpty && !terms.any((t) => t.alive)) {
+      _syncKeepAlive(); // last shell died: drop the keep-alive notification
+    }
+  }
+
+  void _syncKeepAlive() {
+    if (realStorage) TermKeepAlive.sync(terms.any((t) => t.alive));
   }
 
   /// Applies a change of a terminal setting to every live session.
@@ -825,6 +937,8 @@ class AppState extends ChangeNotifier {
     }
     terms.clear();
     activeTerm = 0;
+    _scheduleTermSave();
+    _syncKeepAlive();
     notifyListeners();
   }
 
@@ -833,6 +947,8 @@ class AppState extends ChangeNotifier {
     terms.removeAt(i).dispose();
     activeTerm = terms.isEmpty ? 0 : activeTerm.clamp(0, terms.length - 1).toInt();
     if (terms.isEmpty) terminalOpen = false;
+    _scheduleTermSave();
+    _syncKeepAlive();
     notifyListeners();
   }
 
@@ -841,9 +957,27 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Shows the drawer; while Ubuntu is not ready the drawer shows the
+  /// installer instead. Closing it ends the shells — nothing keeps running
+  /// hidden — and the keep-alive notification goes away with them.
   void toggleTerminal([bool? open]) {
     terminalOpen = open ?? !terminalOpen;
+    if (terminalOpen && terms.isEmpty) {
+      _restoreTerminals();
+      newTerminal();
+    } else if (!terminalOpen && terms.isNotEmpty) {
+      closeAllTerminals();
+    }
     notifyListeners();
+  }
+
+  /// "Open in Terminal": opens the drawer on a new session in [path]
+  /// (a host folder — the tree's folder, mapped into the container).
+  Future<void> openTerminalIn(String path) async {
+    terminalOpen = true;
+    _termsRestored = true; // an explicit session beats a restore
+    notifyListeners();
+    await newTerminal(cwd: path);
   }
 
   void setTerminalFraction(double f) {
@@ -973,12 +1107,14 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _termSaveTimer?.cancel();
     for (final t in tabs) {
       t.dispose();
     }
     for (final t in terms) {
       t.dispose();
     }
+    if (realStorage) TermKeepAlive.sync(false);
     _preview?.stop();
     super.dispose();
   }

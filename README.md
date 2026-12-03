@@ -30,8 +30,17 @@ server need dart:io / FFI, so there is no web build.
   commits made here are byte-perfect and verified with real git.
 - Terminal: bash inside an Ubuntu 22.04 container (proot + loader bundled in
   the APK, rootfs downloaded on first open, ~26 MB). Your storage is mounted
-  at /shared, and the Ubuntu home itself is browsable in the app:
-  Open from → Ubuntu (app-private, other apps can't see it; symlinks show).
+  at /shared and also at /storage/emulated/0 (what Termux users expect), and
+  the Ubuntu home itself is browsable in the app:
+  Open from → Ubuntu (app-private, other apps can't see it; symlinks show —
+  including the shared → internal storage link). Terminal processes start
+  only while the terminal drawer is open and end when it closes; while a
+  session runs, a quiet foreground-service notification keeps the app (and
+  every shell in it) alive in the background, and reopening after an
+  accidental close restores the tabs with their scrollback. Multiple
+  concurrent sessions run in tabs; long-press a folder → "Open in Terminal"
+  starts a shell right in it, and selected text gets copy/paste/select-all
+  actions.
   The rootfs unpacker understands PAX/GNU tar records (no "PaxHeaders" junk
   is ever extracted), validates key files and modes before the container is
   marked ready, and unpacks in a background isolate with live progress.
@@ -47,6 +56,9 @@ server need dart:io / FFI, so there is no web build.
   "All files access" (the classic one-tap permission is the fallback on
   Android 10-). Long terminal lines wrap whole words by default (word wrap
   can be turned off in Settings → Terminal → Long lines).
+- Images and videos open in viewer tabs in the editor area (zoom/pan for
+  images, play/seek for videos); the editor's tab strip scrolls to keep the
+  last opened file visible.
 - The terminal font (family, weight, size), the editor font weight and the
   code font are configurable in Settings; the terminal can follow the app's
   monospace font or use any bundled code font.
@@ -65,12 +77,14 @@ lib/theme      colours, text, theme builder, editor_fonts
 lib/storage    FileService, Local, Memory, FTP(S) client + service, SFTP, models
 lib/git        pure-Dart git: objects, index, refs, pack, repo, transport
 lib/preview    local HTTP server, markdown page
-lib/terminal   TermSession (pty + xterm), UbuntuService (proot container)
+lib/terminal   TermSession (pty + xterm), UbuntuService (proot container),
+               TermKeepAlive (foreground service channel)
 lib/state      AppState, Settings
 lib/widgets    shared UI parts
 lib/screens    workspace, sidebar, editor, git panel, preview, onboarding,
                palette, browser, settings/*, terminal drawer
-android/       manifest, MainActivity env channel, jniLibs (proot + loader
+android/       manifest, MainActivity (env + keep-alive channels),
+               TermKeepAliveService, jniLibs (proot + loader
                + libtalloc + libandroid-shmem for arm64/arm/x86_64)
 ```
 

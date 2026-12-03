@@ -23,6 +23,9 @@ dependencies:
     path: packages/re_editor
   re_highlight: ^0.0.3
   shared_preferences: ^2.5.5
+  # Video preview tabs in the editor area (images use Flutter's own
+  # Image widgets; videos play through this ExoPlayer-based plugin).
+  video_player: ^2.9.2
   webview_flutter: ^4.13.1
   # Vendored fork of xterm 4.0.0 (packages/xterm): adds word wrap at word
   # boundaries and a base font weight for the terminal. Upstream has neither.

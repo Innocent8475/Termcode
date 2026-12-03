@@ -172,7 +172,8 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
     // The Ubuntu container always shows everything, dotfiles included.
     final forceAll = _source?.kind == SourceKind.ubuntu;
     final l = _entries.where((e) {
-      if (!_files && !e.isDir) return false;
+      // In folder-pick mode files stay visible (dimmed, not tappable) so
+      // the user can see what is inside before choosing the folder.
       if (!forceAll && !_showHidden && e.isHidden) return false;
       if (_query.isNotEmpty && !e.name.toLowerCase().contains(_query.toLowerCase())) return false;
       return true;
@@ -183,6 +184,9 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
     });
     return l;
   }
+
+  /// Folder-pick mode: files are listed for context but cannot be chosen.
+  bool get _pickFolder => !_files;
 
   void _more() {
     showAppSheet<void>(context, builder: (ctx) {
@@ -542,8 +546,8 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
     }
     final shown = _visible;
     if (shown.isEmpty) {
-      return _message(context, IconsaxPlusBroken.folder_2, _files ? 'Nothing here' : 'No folders here',
-          'This folder has no ${_files ? 'items' : 'subfolders'}.');
+      return _message(context, IconsaxPlusBroken.folder_2, 'Nothing here',
+          'This folder is empty.');
     }
     return ListView.builder(
       padding: EdgeInsets.fromLTRB(g - 8, 0, g - 8, 120),
@@ -559,6 +563,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
             } else if (_files) {
               setState(() => sel ? _selected.remove(e.path) : _selected.add(e.path));
             }
+            // folder-pick mode: files are context only, nothing to choose
           },
           builder: (_, pressed) => AnimatedContainer(
             duration: context.cfg.motion('fast'),
@@ -579,7 +584,10 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                       Text(e.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: AppText.fileName.copyWith(fontSize: 18.5, color: c.ink)),
+                          style: AppText.fileName.copyWith(
+                              fontSize: 18.5,
+                              // files are dimmed context while picking a folder
+                              color: (_pickFolder && !e.isDir) ? c.hint : c.ink)),
                       if (!e.isDir && e.size != null)
                         Text(humanSize(e.size),
                             style: AppText.caption.copyWith(color: c.muted)),

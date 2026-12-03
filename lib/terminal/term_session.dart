@@ -122,6 +122,30 @@ class TermSession extends ChangeNotifier {
     return sel == null ? null : terminal.buffer.getText(sel);
   }
 
+  bool get hasSelection => controller.selection != null;
+
+  /// Selects the whole buffer (visible screen + scrollback), like the editor.
+  void selectAll() {
+    final buffer = terminal.buffer;
+    final height = buffer.height;
+    if (height == 0) return;
+    final lastLine = buffer.lines[height - 1];
+    controller.setSelection(
+      buffer.createAnchor(0, 0),
+      buffer.createAnchor(lastLine.length, height - 1),
+    );
+    notifyListeners();
+  }
+
+  void clearSelection() {
+    controller.clearSelection();
+    notifyListeners();
+  }
+
+  /// Plain text of the whole buffer, for restoring a session after the app
+  /// was closed (the processes themselves cannot survive that).
+  String snapshot() => terminal.buffer.getText();
+
   @override
   void dispose() {
     _pty?.kill();

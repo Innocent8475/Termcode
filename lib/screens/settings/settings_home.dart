@@ -326,14 +326,6 @@ class TerminalSettingsPage extends StatelessWidget {
           ],
         ),
       ),
-      SGroup(label: 'Start', rows: [
-        SToggle(
-            icon: IconsaxPlusBroken.folder_open,
-            title: 'Start in project folder',
-            subtitle: 'Otherwise in /root of the container',
-            value: st.b('termInProject'),
-            onChanged: (v) => s.setSetting('termInProject', v)),
-      ]),
       SGroup(label: 'Display', rows: [
         SNav(
           icon: IconsaxPlusBroken.text_block,

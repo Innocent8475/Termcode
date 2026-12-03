@@ -1,10 +1,15 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:re_editor/re_editor.dart';
+import 'package:video_player/video_player.dart';
 
 import '../config/app_config.dart';
+import '../config/app_paths.dart';
 import '../state/app_state.dart';
+import '../storage/local_file_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import '../theme/editor_fonts.dart';
@@ -73,7 +78,7 @@ class EditorView extends StatelessWidget {
               if (previewable) ...[
                 RoundButton(
                     icon: isMd ? IconsaxPlusBroken.eye : IconsaxPlusBroken.play,
-                    filled: true,
+                    accent: true,
                     onTap: () => openPreview(context, tab.path),
                     semanticLabel: isMd ? 'Preview' : 'Run'),
                 const SizedBox(width: 8),
@@ -91,9 +96,11 @@ class EditorView extends StatelessWidget {
         Expanded(
           child: tab == null
               ? const _EmptyState()
-              : _CodeArea(
-                  key: ValueKey('${tab.path}|${s.settings.b('folding')}|${s.settings.i('tabSize')}'),
-                  tab: tab),
+              : tab.isMedia
+                  ? _MediaView(key: ValueKey('media|${tab.path}'), tab: tab)
+                  : _CodeArea(
+                      key: ValueKey('${tab.path}|${s.settings.b('folding')}|${s.settings.i('tabSize')}'),
+                      tab: tab),
         ),
         const TerminalDrawer(),
         // ---- footer: status slides away with the keyboard, keys away with the terminal ----
@@ -126,21 +133,50 @@ class EditorView extends StatelessWidget {
 
 // ------------------------------------------------------------------ tab bar
 
-class _TabBar extends StatelessWidget {
+/// The tab strip scrolls horizontally; the active (last opened) tab is
+/// scrolled into view automatically.
+class _TabBar extends StatefulWidget {
   const _TabBar({required this.gutter});
   final double gutter;
+
+  @override
+  State<_TabBar> createState() => _TabBarState();
+}
+
+class _TabBarState extends State<_TabBar> {
+  final List<GlobalKey> _keys = [];
+
+  @override
+  void didUpdateWidget(covariant _TabBar old) {
+    super.didUpdateWidget(old);
+    final app = AppScope.of(context);
+    // A new tab was opened or the active tab changed: keep it visible.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || app.activeIndex < 0 || app.activeIndex >= _keys.length) return;
+      final ctx = _keys[app.activeIndex].currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx,
+            alignment: 0.5, duration: const Duration(milliseconds: 220));
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final c = context.c;
+    while (_keys.length < s.tabs.length) {
+      _keys.add(GlobalKey());
+    }
+    _keys.removeRange(s.tabs.length.clamp(0, _keys.length), _keys.length);
     return SizedBox(
       height: context.sz('tab') + 8,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(horizontal: gutter - 4, vertical: 4),
+        padding: EdgeInsets.symmetric(horizontal: widget.gutter - 4, vertical: 4),
         children: [
-          for (var i = 0; i < s.tabs.length; i++) _TabPill(index: i),
+          for (var i = 0; i < s.tabs.length; i++)
+            KeyedSubtree(key: _keys[i], child: _TabPill(index: i)),
           Pressable(
             scale: 0.92,
             semanticLabel: 'New file',
@@ -785,4 +821,192 @@ void showInsertSheet(BuildContext context, CodeLineEditingController ctl, Lang l
       ),
     ]);
   });
+}
+
+// --------------------------------------------------------------- media viewer
+
+/// Image / video tab in the editor area: opened from the tree just like a
+/// code file ("so I know what I am opening"), filling the editor space.
+/// Images pan and zoom; videos play with simple controls. Files on remote
+/// storage are pulled through the connection's service first.
+class _MediaView extends StatefulWidget {
+  const _MediaView({super.key, required this.tab});
+  final EditorTab tab;
+
+  @override
+  State<_MediaView> createState() => _MediaViewState();
+}
+
+class _MediaViewState extends State<_MediaView> {
+  VideoPlayerController? _video;
+  Uint8List? _bytes;
+  String? _error;
+  bool _loading = true;
+  bool _started = false;
+
+  bool get _isVideo => widget.tab.viewer == 'video';
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_started) {
+      _started = true;
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final app = AppScope.read(context);
+    final tab = widget.tab;
+    final local = app.fs is LocalFileService;
+    try {
+      if (!_isVideo) {
+        if (local) {
+          // Image.file decodes straight from disk, no copy needed
+          setState(() => _loading = false);
+          return;
+        }
+        final bytes = await app.fs!.readBytes(tab.path);
+        if (!mounted) return;
+        setState(() {
+          _bytes = bytes;
+          _loading = false;
+        });
+        return;
+      }
+      // video: the player wants a real file. Local path? play directly.
+      // Remote (FTP/SFTP): pull it into the app's cache once.
+      String path = tab.path;
+      if (!local) {
+        final dir = Directory('${AppPaths.root}/tmp/media');
+        dir.createSync(recursive: true);
+        final dest = '${dir.path}/${tab.name}';
+        final bytes = await app.fs!.readBytes(tab.path);
+        File(dest).writeAsBytesSync(bytes, flush: true);
+        path = dest;
+      }
+      final ctl = VideoPlayerController.file(File(path));
+      await ctl.initialize();
+      if (!mounted) {
+        await ctl.dispose();
+        return;
+      }
+      setState(() {
+        _video = ctl;
+        _loading = false;
+      });
+      ctl.addListener(() {
+        if (mounted) setState(() {});
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString();
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _video?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    if (_loading) {
+      return Center(
+          child: Text('Loading ${widget.tab.name}…',
+              style: AppText.small.copyWith(color: c.muted)));
+    }
+    if (_error != null) {
+      return Center(
+          child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Text('Could not open ${widget.tab.name}: $_error',
+            textAlign: TextAlign.center,
+            style: AppText.small.copyWith(color: c.danger)),
+      ));
+    }
+    if (!_isVideo) {
+      final local = AppScope.read(context).fs is LocalFileService;
+      final image = local
+          ? Image.file(File(widget.tab.path),
+              fit: BoxFit.contain, errorBuilder: (_, _, _) => _broken(c))
+          : (_bytes == null
+              ? _broken(c)
+              : Image.memory(_bytes!,
+                  fit: BoxFit.contain, errorBuilder: (_, _, _) => _broken(c)));
+      return Container(
+        color: Colors.black,
+        child: InteractiveViewer(
+          maxScale: 8,
+          child: Center(child: image),
+        ),
+      );
+    }
+    final video = _video;
+    if (video == null) return _broken(c);
+    return Container(
+      color: Colors.black,
+      child: Column(children: [
+        Expanded(
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: video.value.aspectRatio,
+              child: VideoPlayer(video),
+            ),
+          ),
+        ),
+        Container(
+          height: 52,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          color: Colors.black54,
+          child: Row(children: [
+            Pressable(
+              scale: 0.9,
+              semanticLabel: video.value.isPlaying ? 'Pause' : 'Play',
+              onTap: () => setState(() {
+                    video.value.isPlaying ? video.pause() : video.play();
+                  }),
+              builder: (_, _) => Icon(
+                video.value.isPlaying
+                    ? IconsaxPlusBroken.pause
+                    : IconsaxPlusBroken.play,
+                size: 26,
+                color: Colors.white,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: VideoProgressIndicator(
+                video,
+                allowScrubbing: true,
+                colors: const VideoProgressColors(
+                    playedColor: Color(0xFF34A853)),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              _fmt(video.value.position),
+              style: AppText.caption
+                  .copyWith(color: Colors.white70, fontSize: 11),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _broken(AppColors c) => Center(
+        child: Text('Could not display this file.',
+            style: AppText.small.copyWith(color: c.muted)),
+      );
+
+  static String _fmt(Duration d) =>
+      '${d.inMinutes.remainder(60).toString().padLeft(2, '0')}'
+      ':${d.inSeconds.remainder(60).toString().padLeft(2, '0')}';
 }

@@ -124,6 +124,12 @@ Future<void> showEntryMenu(BuildContext context, FsEntry e) {
             subtitle: clip == null ? null : '${clip.paths.length} item${clip.paths.length == 1 ? '' : 's'} (${clip.cut ? 'cut' : 'copied'})',
             disabled: clip == null,
             onTap: () => run(() => pasteFlow(context, e.path))),
+        if (app.realStorage)
+          SheetItem(
+              icon: IconsaxPlusBroken.command_square,
+              label: 'Open in Terminal',
+              subtitle: 'Ubuntu shell in this folder, storage at /shared',
+              onTap: () => run(() => app.openTerminalIn(e.path))),
         SheetItem(
             icon: IconsaxPlusBroken.folder_open,
             label: 'Open as project',

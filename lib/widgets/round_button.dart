@@ -16,6 +16,7 @@ class RoundButton extends StatelessWidget {
     this.iconSize = 22,
     this.selected = false,
     this.filled = false,
+    this.accent = false,
     this.flat = false,
     this.color,
     this.semanticLabel,
@@ -27,7 +28,12 @@ class RoundButton extends StatelessWidget {
   final double? size;
   final double iconSize;
   final bool selected;
+
+  /// Dark ink fill (btnBg/btnFg).
   final bool filled;
+
+  /// Accent fill (the app's blue) — the "run / preview" action.
+  final bool accent;
   final bool flat;
   final Color? color;
   final String? semanticLabel;
@@ -45,7 +51,10 @@ class RoundButton extends StatelessWidget {
         Color fill;
         Border? border;
         Color fg = color ?? c.ink;
-        if (filled) {
+        if (accent) {
+          fill = pressed ? c.handle.fade(0.85) : c.handle;
+          fg = Colors.white;
+        } else if (filled) {
           fill = pressed ? c.btnBg.fade(0.85) : c.btnBg;
           fg = c.btnFg;
         } else if (selected) {
