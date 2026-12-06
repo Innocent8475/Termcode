@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,6 +9,7 @@ import '../storage/fs_entry.dart';
 import '../storage/ftp_file_service.dart';
 import '../storage/models.dart';
 import '../storage/permission_service.dart';
+import '../storage/sftp_file_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import '../utils/nav.dart';
@@ -20,9 +22,10 @@ import '../widgets/round_button.dart';
 import '../widgets/sheets.dart';
 import '../widgets/toast.dart';
 import '../widgets/veil.dart';
+import 'file_actions.dart';
 import 'settings/connections_page.dart';
 
-enum BrowseMode { folder, files }
+enum BrowseMode { folder, files, manager }
 
 class PickResult {
   const PickResult(this.service, this.paths);
@@ -47,12 +50,14 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
   String _path = '/';
   List<FsEntry> _entries = const [];
   bool _loading = false;
+  bool _connecting = false;
   bool _needPermission = false;
   String? _error;
   bool _searchOpen = false;
   String _query = '';
   final _searchCtl = TextEditingController();
   final Set<String> _selected = {};
+  bool _selecting = false; // manager mode: files select on tap
   late bool _showHidden;
 
   @override
@@ -68,6 +73,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
   }
 
   bool get _files => widget.mode == BrowseMode.files;
+  bool get _manager => widget.mode == BrowseMode.manager;
   bool get _atRoot => _service != null && _path == _service!.rootPath;
 
   Future<void> _enter(StorageSource s, {String? path}) async {
@@ -85,17 +91,31 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
       showToast(context, e.message);
       return;
     }
-    if (svc is FtpFileService) {
-      setState(() => _loading = true);
+    Future<void> Function()? connect;
+    if (svc is FtpFileService) connect = svc.connect;
+    if (svc is SftpFileService) {
+      // the SSH handshake happens on SshConnection; services otherwise
+      // connect lazily on the first listing
+      final sftp = svc;
+      connect = () async {
+        await sftp.connection.connect();
+      };
+    }
+    if (connect != null) {
+      // connect off the list: a slow FTP/SSH handshake shows a spinner,
+      // not a frozen screen
+      setState(() => _connecting = true);
       try {
-        await svc.connect();
+        await connect();
       } on FsException catch (e) {
         if (mounted) {
-          setState(() => _loading = false);
+          setState(() => _connecting = false);
           showToast(context, e.message);
         }
         return;
       }
+      if (!mounted) return;
+      setState(() => _connecting = false);
     }
     if (!mounted) return;
     setState(() {
@@ -103,6 +123,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
       _service = svc;
       _path = path ?? svc.rootPath;
       _selected.clear();
+      _selecting = false;
       _needPermission = false;
       _error = null;
     });
@@ -189,11 +210,28 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
   bool get _pickFolder => !_files;
 
   void _more() {
+    final app = AppScope.read(context);
+    final canTerminal = app.realStorage &&
+        (_source?.kind == SourceKind.internal || _source?.kind == SourceKind.ubuntu) &&
+        app.ubuntu.ready;
     showAppSheet<void>(context, builder: (ctx) {
       return StatefulBuilder(builder: (ctx, setSheet) {
         return SheetList(children: [
           const SheetLabel('Options'),
-          if (_source != null && !_needPermission)
+          if (_source != null && !_needPermission) ...[
+            SheetItem(
+              icon: IconsaxPlusBroken.add,
+              label: 'New file',
+              onTap: () async {
+                Navigator.pop(ctx);
+                final name = await promptDialog(context,
+                    title: 'New file', confirmLabel: 'Create', hint: 'name.txt');
+                if (name == null || !mounted) return;
+                if (await guard(context, () => _service!.createFile(joinPath(_path, name)))) {
+                  _load();
+                }
+              },
+            ),
             SheetItem(
               icon: IconsaxPlusBroken.folder_add,
               label: 'New folder',
@@ -205,6 +243,17 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                 if (await guard(context, () => _service!.createDir(joinPath(_path, name)))) {
                   _load();
                 }
+              },
+            ),
+          ],
+          if (canTerminal)
+            SheetItem(
+              icon: IconsaxPlusBroken.command_square,
+              label: 'Open in Terminal',
+              subtitle: 'Ubuntu shell in this folder',
+              onTap: () {
+                Navigator.pop(ctx);
+                openTerminalFlow(context, cwd: _path);
               },
             ),
           SheetItem(
@@ -221,14 +270,17 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                   setSheet(() {});
                 }),
           ),
-          if (_files && _source != null)
+          if ((_files || _manager) && _source != null)
             SheetItem(
               icon: IconsaxPlusBroken.tick_square,
-              label: 'Select all files here',
+              label: _manager ? 'Select everything here' : 'Select all files here',
               onTap: () {
                 Navigator.pop(ctx);
-                setState(() => _selected
-                    .addAll(_visible.where((e) => !e.isDir).map((e) => e.path)));
+                setState(() {
+                  _selecting = true;
+                  _selected.addAll(
+                      _visible.where(_manager ? (e) => true : (e) => !e.isDir).map((e) => e.path));
+                });
               },
             ),
           if (_source != null)
@@ -243,6 +295,169 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
         ]);
       });
     });
+  }
+
+  /// Long-press menu of one entry: open, cut/copy (cross-storage — the
+  /// clipboard carries the source service), rename, delete, details.
+  void _entryMenu(FsEntry e) {
+    final app = AppScope.read(context);
+    final canTerminal = app.realStorage && e.isDir &&
+        (_source?.kind == SourceKind.internal || _source?.kind == SourceKind.ubuntu) &&
+        app.ubuntu.ready;
+    showAppSheet<void>(context, builder: (ctx) {
+      void run(VoidCallback fn) {
+        Navigator.pop(ctx);
+        fn();
+      }
+
+      Future<void> clipboard({required bool cut}) async {
+        final paths = _selected.contains(e.path) ? _selected.toList() : [e.path];
+        app.copyToClipboard(paths, cut: cut);
+        if (mounted) {
+          setState(() => _selecting = false);
+          showToast(context, cut
+              ? 'Cut ${paths.length} item${paths.length == 1 ? '' : 's'}'
+              : 'Copied ${paths.length} item${paths.length == 1 ? '' : 's'}');
+        }
+      }
+
+      return SheetList(children: [
+        SheetLabel(e.name),
+        SheetItem(
+            icon: e.isDir ? IconsaxPlusBroken.folder_open : IconsaxPlusBroken.document_text,
+            label: e.isDir ? 'Open' : 'Open in editor',
+            onTap: () => run(() {
+                  if (e.isDir) {
+                    _go(e.path);
+                  } else {
+                    _openInEditor(e);
+                  }
+                })),
+        if (e.isDir)
+          SheetItem(
+              icon: IconsaxPlusBroken.folder_favorite,
+              label: 'Open as project',
+              onTap: () => run(() => guard(context, () => app.openProject(_service!, e.path)))),
+        if (canTerminal)
+          SheetItem(
+              icon: IconsaxPlusBroken.command_square,
+              label: 'Open in Terminal',
+              subtitle: 'Ubuntu shell in this folder',
+              onTap: () => run(() => openTerminalFlow(context, cwd: e.path))),
+        if (_manager && !e.isDir)
+          SheetItem(
+              icon: IconsaxPlusBroken.tick_square,
+              label: _selected.contains(e.path) ? 'Unselect' : 'Select',
+              onTap: () => run(() => setState(() {
+                    _selecting = true;
+                    _selected.contains(e.path)
+                        ? _selected.remove(e.path)
+                        : _selected.add(e.path);
+                    if (_selected.isEmpty) _selecting = false;
+                  }))),
+        SheetItem(
+            icon: IconsaxPlusBroken.scissor,
+            label: 'Cut',
+            onTap: () => run(() => clipboard(cut: true))),
+        SheetItem(
+            icon: IconsaxPlusBroken.copy,
+            label: 'Copy',
+            onTap: () => run(() => clipboard(cut: false))),
+        SheetItem(
+            icon: IconsaxPlusBroken.edit_2,
+            label: 'Rename',
+            onTap: () => run(() async {
+                  final n = await promptDialog(context,
+                      title: 'Rename', confirmLabel: 'Rename', initial: e.name);
+                  if (n == null || n == e.name || !mounted) return;
+                  if (await guard(context, () => _service!.rename(e.path, joinPath(_path, n)))) {
+                    _load();
+                  }
+                })),
+        SheetItem(
+            icon: IconsaxPlusBroken.link_2,
+            label: 'Copy path',
+            onTap: () => run(() {
+                  Clipboard.setData(ClipboardData(text: e.path));
+                  showToast(context, 'Path copied');
+                })),
+        SheetItem(
+            icon: IconsaxPlusBroken.info_circle,
+            label: 'Details',
+            onTap: () => run(() => _details(e))),
+        SheetItem(
+            icon: IconsaxPlusBroken.trash,
+            label: 'Delete',
+            danger: true,
+            onTap: () => run(() => _delete(e))),
+      ]);
+    });
+  }
+
+  void _details(FsEntry e) {
+    showAppSheet<void>(context, builder: (ctx) {
+      return SheetList(children: [
+        SheetLabel(e.name),
+        DetailRow('Type', e.isSymlink
+            ? 'Symlink to ${e.isDir ? 'folder' : 'file'}'
+            : (e.isDir ? 'Folder' : (extOf(e.name).isEmpty ? 'File' : '.${extOf(e.name)} file'))),
+        if (!e.isDir && e.size != null) DetailRow('Size', humanSize(e.size)),
+        if (e.modified != null)
+          DetailRow('Modified', e.modified!.toString().split('.').first),
+        DetailRow('Location', dirName(e.path)),
+        DetailRow('Storage', _source?.label ?? '-'),
+      ]);
+    });
+  }
+
+  Future<void> _delete(FsEntry e) async {
+    final app = AppScope.read(context);
+    final paths = _selected.contains(e.path) ? _selected.toList() : [e.path];
+    if (app.settings.b('confirmDelete')) {
+      final ok = await confirmDialog(context,
+          title: paths.length == 1
+              ? 'Delete ${e.name}?'
+              : 'Delete ${paths.length} items?',
+          message: paths.length == 1
+              ? (e.isDir
+                  ? 'The folder and everything in it will be removed.'
+                  : 'This file will be removed.')
+              : 'The selected files and folders will be removed.',
+          confirmLabel: 'Delete',
+          destructive: true);
+      if (!ok || !mounted) return;
+    }
+    var ok = true;
+    for (final p in paths) {
+      ok = await guard(context, () => _service!.delete(p)) && ok;
+    }
+    if (!mounted) return;
+    setState(() {
+      _selected.clear();
+      _selecting = false;
+    });
+    if (ok) _load();
+  }
+
+  /// Opens a file from any storage as a project rooted at its folder, then
+  /// opens the file itself — a real file manager "open".
+  Future<void> _openInEditor(FsEntry e) async {
+    final app = AppScope.read(context);
+    final dir = dirName(e.path);
+    final ok = await guard(context, () => app.openProject(_service!, dir));
+    if (!ok || !mounted) return;
+    await guard(context, () => app.openFile(e.path));
+  }
+
+  /// Paste the cross-storage clipboard into the current folder.
+  Future<void> _paste() async {
+    final app = AppScope.read(context);
+    var n = 0;
+    final ok = await guard(context, () async => n = await app.pasteInto(_service!, _path));
+    if (ok && mounted) {
+      showToast(context, 'Pasted $n item${n == 1 ? '' : 's'}');
+      _load();
+    }
   }
 
   void _confirm() {
@@ -261,7 +476,13 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
     final m = MediaQuery.of(context);
     final g = context.gutter;
     final browsing = _source != null;
-    final title = browsing ? (_files ? 'Import files' : 'Select Folder') : (widget.title ?? 'Open from');
+    final title = browsing
+        ? (switch (widget.mode) {
+            BrowseMode.files => 'Import files',
+            BrowseMode.manager => 'Files',
+            BrowseMode.folder => 'Select Folder',
+          })
+        : (widget.title ?? 'Open from');
 
     return PopScope(
       canPop: !browsing,
@@ -337,6 +558,20 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
               Expanded(child: browsing ? _browseBody(context, g) : _sourcesBody(context, g)),
             ]),
           ),
+          if (_connecting)
+            Positioned.fill(
+              child: ColoredBox(
+                color: c.bg.fade(0.4),
+                child: Center(
+                  child: SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2.6, strokeCap: StrokeCap.round, color: c.ink),
+                  ),
+                ),
+              ),
+            ),
           if (browsing && !_needPermission)
             Positioned(
               left: 0,
@@ -344,18 +579,77 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
               bottom: 0,
               child: BottomVeil(
                 side: g,
-                child: Row(children: [
-                  Expanded(
-                      child: AppButton(
-                          label: 'Cancel',
-                          kind: AppButtonKind.secondary,
-                          onTap: () => Navigator.pop(context))),
-                  const SizedBox(width: 12),
-                  Expanded(
-                      child: AppButton(
-                          label: _files ? 'Import (${_selected.length})' : 'Select',
-                          onTap: (_files && _selected.isEmpty) ? null : _confirm)),
-                ]),
+                child: _manager
+                    ? Row(children: [
+                        if (_selected.isNotEmpty) ...[
+                          Expanded(
+                            child: AppButton(
+                                label: 'Clear (${_selected.length})',
+                                kind: AppButtonKind.secondary,
+                                onTap: () => setState(() {
+                                      _selected.clear();
+                                      _selecting = false;
+                                    })),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: AppButton(
+                                label: 'Cut (${_selected.length})',
+                                onTap: _selected.isEmpty
+                                    ? null
+                                    : () {
+                                        AppScope.read(context)
+                                            .copyToClipboard(_selected.toList(), cut: true);
+                                        setState(() {
+                                          _selected.clear();
+                                          _selecting = false;
+                                        });
+                                        showToast(context, 'Cut to clipboard');
+                                      }),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: AppButton(
+                                label: 'Copy (${_selected.length})',
+                                onTap: _selected.isEmpty
+                                    ? null
+                                    : () {
+                                        AppScope.read(context)
+                                            .copyToClipboard(_selected.toList(), cut: false);
+                                        setState(() {
+                                          _selected.clear();
+                                          _selecting = false;
+                                        });
+                                        showToast(context, 'Copied to clipboard');
+                                      }),
+                          ),
+                        ] else ...[
+                          Expanded(
+                            child: AppButton(
+                                label: 'Paste${AppScope.of(context).clip == null ? '' : ' (${AppScope.of(context).clip!.paths.length})'}',
+                                kind: AppButtonKind.secondary,
+                                onTap: AppScope.of(context).clip == null ? null : _paste),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: AppButton(
+                                label: 'Done',
+                                onTap: () => Navigator.pop(context)),
+                          ),
+                        ],
+                      ])
+                    : Row(children: [
+                        Expanded(
+                          child: AppButton(
+                              label: 'Cancel',
+                              kind: AppButtonKind.secondary,
+                              onTap: () => Navigator.pop(context))),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: AppButton(
+                              label: _files ? 'Import (${_selected.length})' : 'Select',
+                              onTap: (_files && _selected.isEmpty) ? null : _confirm)),
+                      ]),
               ),
             ),
         ]),
@@ -557,11 +851,23 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
         final sel = _selected.contains(e.path);
         return Pressable(
           scale: 1,
+          onLongPress: () => _entryMenu(e),
           onTap: () {
             if (e.isDir) {
               _go(e.path);
             } else if (_files) {
               setState(() => sel ? _selected.remove(e.path) : _selected.add(e.path));
+            } else if (_manager) {
+              // like a real file manager: tap opens unless something is
+              // already selected (then the tap extends the selection)
+              if (_selecting) {
+                setState(() {
+                  sel ? _selected.remove(e.path) : _selected.add(e.path);
+                  if (_selected.isEmpty) _selecting = false;
+                });
+              } else {
+                _openInEditor(e);
+              }
             }
             // folder-pick mode: files are context only, nothing to choose
           },
@@ -574,7 +880,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
               borderRadius: context.rad('row'),
             ),
             child: Row(children: [
-              FsIcon(isDir: e.isDir, ext: extOf(e.name), size: 26),
+              FsIcon(isDir: e.isDir, ext: extOf(e.name), size: 26, symlink: e.isSymlink),
               const SizedBox(width: 18),
               Expanded(
                 child: Column(
@@ -587,15 +893,19 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                           style: AppText.fileName.copyWith(
                               fontSize: 18.5,
                               // files are dimmed context while picking a folder
-                              color: (_pickFolder && !e.isDir) ? c.hint : c.ink)),
+                              color: (_pickFolder && !e.isDir) || (e.isSymlink && !e.isDir)
+                                  ? c.muted
+                                  : c.ink)),
                       if (!e.isDir && e.size != null)
                         Text(humanSize(e.size),
                             style: AppText.caption.copyWith(color: c.muted)),
                     ]),
               ),
-              if (e.isDir)
+              if (e.isSymlink && e.isDir)
+                Icon(IconsaxPlusBroken.arrow_up_2, size: 18, color: c.muted)
+              else if (e.isDir)
                 Icon(IconsaxPlusBroken.arrow_right_3, size: 22, color: c.ink)
-              else if (_files)
+              else if (_files || (_manager && _selecting))
                 AnimatedContainer(
                   duration: context.cfg.motion('fast'),
                   width: 26,

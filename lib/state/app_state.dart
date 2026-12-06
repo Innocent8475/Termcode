@@ -270,7 +270,12 @@ class AppState extends ChangeNotifier {
               password: c.password,
               privateKeyPem: c.privateKeyPem.isEmpty ? null : c.privateKeyPem,
               keyPassphrase: c.keyPassphrase.isEmpty ? null : c.keyPassphrase,
-              acceptAnyHostKey: true,
+              acceptAnyHostKey: c.acceptBadCertificate,
+              hostKeyFingerprint: c.hostKey.isEmpty ? null : c.hostKey,
+              onHostKeySeen: (fp) {
+                c.hostKey = fp;
+                _saveConnections();
+              },
             ));
           }
           return FtpFileService(c);
@@ -499,6 +504,7 @@ class AppState extends ChangeNotifier {
       }
     }
     activeIndex = i;
+    showTermTab = false; // opening a file shows the file, not the terminal
     final tab = tabs[i];
     if (line != null && !tab.isMedia) {
       tab.controller.selection = CodeLineSelection.collapsed(index: line, offset: col ?? 0);
@@ -535,6 +541,7 @@ class AppState extends ChangeNotifier {
   void setActive(int i) {
     if (i == activeIndex || i < 0 || i >= tabs.length) return;
     activeIndex = i;
+    showTermTab = false; // tapping a file tab leaves the terminal view
     _saveSession();
     notifyListeners();
   }
@@ -607,8 +614,11 @@ class AppState extends ChangeNotifier {
   // ---------------------------------------------------------------- file operations
   FileClipboard? clip;
 
-  Future<String> uniqueName(String dir, String name, {bool copySuffix = false}) async {
-    final f = fs!;
+  Future<String> uniqueName(String dir, String name, {bool copySuffix = false}) =>
+      _uniqueNameIn(fs!, dir, name, copySuffix: copySuffix);
+
+  Future<String> _uniqueNameIn(FileService f, String dir, String name,
+      {bool copySuffix = false}) async {
     var candidate = name;
     if (!copySuffix && !await f.exists(joinPath(dir, candidate))) return candidate;
     final stem = stemOf(name);
@@ -669,29 +679,37 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<int> paste(String dir) async {
+  Future<int> paste(String dir) => _pasteInto(fs!, dir);
+
+  /// Pastes the clipboard into an arbitrary service — the file manager uses
+  /// this to move files between internal storage, FTP/SFTP and the Ubuntu
+  /// container in both directions.
+  Future<int> pasteInto(FileService to, String dir) => _pasteInto(to, dir);
+
+  Future<int> _pasteInto(FileService to, String dir) async {
     final c = clip;
     if (c == null) return 0;
+    final inProject = identical(to, fs);
     var n = 0;
     for (final p in c.paths) {
       if (c.cut && isInside(dir, p)) {
         throw FsException('Cannot move a folder into itself.');
       }
-      final name = await uniqueName(dir, baseName(p));
+      final name = await _uniqueNameIn(to, dir, baseName(p));
       final dest = joinPath(dir, name);
-      final same = identical(c.service, fs);
+      final same = identical(c.service, to);
       if (c.cut) {
         if (same) {
-          await fs!.move(p, dest);
+          await to.move(p, dest);
+          if (inProject) closeTabsUnder(p);
         } else {
-          await copyAcross(c.service, p, fs!, dest);
+          await copyAcross(c.service, p, to, dest);
           await c.service.delete(p);
         }
-        if (same) closeTabsUnder(p);
       } else if (same) {
-        await fs!.copy(p, dest);
+        await to.copy(p, dest);
       } else {
-        await copyAcross(c.service, p, fs!, dest);
+        await copyAcross(c.service, p, to, dest);
       }
       n++;
     }
@@ -704,8 +722,10 @@ class AppState extends ChangeNotifier {
       }
       clip = null;
     }
-    expanded.add(dir);
-    await refresh(dir);
+    if (inProject) {
+      expanded.add(dir);
+      await refresh(dir);
+    }
     return n;
   }
 
@@ -826,7 +846,18 @@ class AppState extends ChangeNotifier {
   // ---------------------------------------------------------------- terminal
   final List<TermSession> terms = [];
   int activeTerm = 0;
+
+  /// Drawer placement: the drawer at the bottom of the editor is visible.
   bool terminalOpen = false;
+
+  /// Tab placement (the default): the editor area shows the terminal view
+  /// instead of the active file.
+  bool showTermTab = false;
+
+  /// True while the terminal is on screen, whatever the placement.
+  bool get termVisible =>
+      settings.s('termPlacement') == 'tab' ? showTermTab : terminalOpen;
+
   double terminalFraction;
   int _termCounter = 0;
   bool _termsRestored = false;
@@ -841,12 +872,14 @@ class AppState extends ChangeNotifier {
   /// Creates a terminal session inside the Ubuntu container. [cwd] is the
   /// host folder to start in (a tree folder via "Open in Terminal", or none
   /// for the container home). Returns null while Ubuntu is not set up yet —
-  /// the terminal drawer then shows the installer instead.
+  /// the drawer then shows the installer instead.
   Future<TermSession?> newTerminal({String? cwd, bool showWelcome = true}) async {
     if (!ubuntu.ready) return null;
     await ubuntu.ensureAndroidGroups();
-    ubuntu.ensureSharedLink();
-    final t = TermSession('${++_termCounter}', label: 'bash');
+    ubuntu.ensureStorageLinks();
+    final t = TermSession('${++_termCounter}',
+        label: 'bash',
+        maxLines: settings.i('termScrollback').clamp(500, 10000).toInt());
     t.terminal.wordWrapMode = settings.b('termWordWrap');
     t.start(
       argv: ubuntu.launchArgs(cwd: cwd),
@@ -937,6 +970,8 @@ class AppState extends ChangeNotifier {
     }
     terms.clear();
     activeTerm = 0;
+    terminalOpen = false;
+    showTermTab = false;
     _scheduleTermSave();
     _syncKeepAlive();
     notifyListeners();
@@ -946,7 +981,10 @@ class AppState extends ChangeNotifier {
     if (i < 0 || i >= terms.length) return;
     terms.removeAt(i).dispose();
     activeTerm = terms.isEmpty ? 0 : activeTerm.clamp(0, terms.length - 1).toInt();
-    if (terms.isEmpty) terminalOpen = false;
+    if (terms.isEmpty) {
+      terminalOpen = false;
+      showTermTab = false;
+    }
     _scheduleTermSave();
     _syncKeepAlive();
     notifyListeners();
@@ -954,34 +992,60 @@ class AppState extends ChangeNotifier {
 
   void setActiveTerm(int i) {
     activeTerm = i;
+    if (settings.s('termPlacement') == 'tab') showTermTab = true;
     notifyListeners();
   }
 
-  /// Shows the drawer; while Ubuntu is not ready the drawer shows the
-  /// installer instead. Closing it ends the shells — nothing keeps running
-  /// hidden — and the keep-alive notification goes away with them.
+  /// Shows the terminal; closing it only hides the view — the shells keep
+  /// running (and the keep-alive notification keeps the app process alive in
+  /// the background). Sessions die only through their tab's ×, "close all"
+  /// or a container reinstall.
   void toggleTerminal([bool? open]) {
+    if (settings.s('termPlacement') == 'tab') {
+      final on = open ?? !showTermTab;
+      if (on && terms.isEmpty) {
+        _restoreTerminals();
+        newTerminal();
+      }
+      showTermTab = on;
+      notifyListeners();
+      return;
+    }
     terminalOpen = open ?? !terminalOpen;
     if (terminalOpen && terms.isEmpty) {
       _restoreTerminals();
       newTerminal();
-    } else if (!terminalOpen && terms.isNotEmpty) {
-      closeAllTerminals();
     }
     notifyListeners();
   }
 
-  /// "Open in Terminal": opens the drawer on a new session in [path]
-  /// (a host folder — the tree's folder, mapped into the container).
+  /// "Open in Terminal": a new session in [path], a host folder — the tree's
+  /// folder, mapped into the container. In tab mode the terminal tab comes
+  /// up front; in drawer mode the drawer opens.
   Future<void> openTerminalIn(String path) async {
-    terminalOpen = true;
     _termsRestored = true; // an explicit session beats a restore
     notifyListeners();
     await newTerminal(cwd: path);
+    if (settings.s('termPlacement') == 'tab') {
+      showTermTab = true;
+    } else {
+      terminalOpen = true;
+    }
+    notifyListeners();
   }
 
   void setTerminalFraction(double f) {
     terminalFraction = f.clamp(0.2, 0.8).toDouble();
+    notifyListeners();
+  }
+
+  /// Switches the terminal placement ("as a tab" or "bottom drawer"),
+  /// carrying the visible state over so the terminal does not hide itself.
+  void setTerminalPlacement(String mode) {
+    final wasVisible = termVisible;
+    settings.set('termPlacement', mode);
+    terminalOpen = mode == 'drawer' && wasVisible;
+    showTermTab = mode == 'tab' && wasVisible;
     notifyListeners();
   }
 

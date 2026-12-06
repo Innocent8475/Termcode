@@ -1,5 +1,6 @@
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../config/app_config.dart';
@@ -7,10 +8,17 @@ import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import '../utils/paths.dart';
+import '../widgets/app_button.dart';
+import '../widgets/pressable.dart';
 import '../widgets/round_button.dart';
+import '../widgets/sheets.dart';
 import '../widgets/toast.dart';
 
-/// Runs the open HTML / Markdown / SVG file: local server + WebView, reloads on save.
+/// Runs the open HTML / Markdown / SVG file: local server + WebView, reloads
+/// on save. Behaves like a real browser: progress bar, back/forward stack,
+/// an in-page error with Retry (subresource noise like missing favicons is
+/// ignored), a device/desktop layout switch, eruda as the console and
+/// "open in the system browser".
 class PreviewScreen extends StatefulWidget {
   const PreviewScreen({super.key, required this.path});
   final String path;
@@ -18,19 +26,14 @@ class PreviewScreen extends StatefulWidget {
   State<PreviewScreen> createState() => _PreviewScreenState();
 }
 
-class _ConsoleLine {
-  const _ConsoleLine(this.level, this.text);
-  final String level, text;
-}
-
 class _PreviewScreenState extends State<PreviewScreen> {
   WebViewController? _web;
   String? _url;
   String? _error;
   bool _loading = true;
-  bool _console = false;
-  int _width = 0; // 0 = full, else simulated device width
-  final List<_ConsoleLine> _log = [];
+  bool _eruda = false;
+  bool _canForward = false;
+  int _width = 0; // 0 = full (phone), else simulated desktop width
 
   @override
   void initState() {
@@ -43,7 +46,8 @@ class _PreviewScreenState extends State<PreviewScreen> {
     final colors = context.c;
     try {
       final url = await app.previewUrl(widget.path, colors);
-      final ctl = WebViewController()
+      final controller = WebViewController();
+      controller
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setBackgroundColor(colors.bg)
         ..setNavigationDelegate(NavigationDelegate(
@@ -51,29 +55,43 @@ class _PreviewScreenState extends State<PreviewScreen> {
             if (mounted) {
               setState(() {
                 _loading = true;
-                _log.clear();
+                _error = null;
               });
             }
           },
-          onPageFinished: (u) {
-            if (mounted) {
-              setState(() {
-                _loading = false;
-                _url = u;
-              });
-            }
+          onPageFinished: (u) async {
+            if (!mounted) return;
+            setState(() {
+              _loading = false;
+              _url = u;
+            });
+            try {
+              final fwd = await controller.canGoForward();
+              final eruda = await controller.runJavaScriptReturningResult(
+                  "sessionStorage.getItem('__eruda')==='1' ? 1 : 0");
+              if (mounted) {
+                setState(() {
+                  _canForward = fwd;
+                  _eruda = eruda.toString().contains('1');
+                });
+              }
+            } catch (_) {}
           },
           onWebResourceError: (e) {
-            if (mounted) setState(() => _error = e.description);
+            // Sub-resource failures (missing favicon, blocked ad requests,
+            // cancelled images…) are not page errors — a real browser shows
+            // the page anyway. Only main-frame failures get the error page.
+            if (!mounted || e.isForMainFrame != true) return;
+            setState(() {
+              _loading = false;
+              _error = e.description;
+            });
           },
-        ))
-        ..setOnConsoleMessage((m) {
-          if (mounted) setState(() => _log.add(_ConsoleLine(m.level.name, m.message)));
-        });
-      await ctl.loadRequest(Uri.parse(url));
+        ));
+      await controller.loadRequest(Uri.parse(url));
       if (mounted) {
         setState(() {
-          _web = ctl;
+          _web = controller;
           _url = url;
         });
       }
@@ -82,13 +100,87 @@ class _PreviewScreenState extends State<PreviewScreen> {
     }
   }
 
+  /// Switches the eruda console on/off: the flag lives in the page's
+  /// sessionStorage, the reload applies it to the freshly loaded page.
+  Future<void> _toggleEruda() async {
+    final w = _web;
+    if (w == null) return;
+    setState(() => _eruda = !_eruda);
+    try {
+      await w.runJavaScript(_eruda
+          ? "sessionStorage.setItem('__eruda','1')"
+          : "sessionStorage.removeItem('__eruda')");
+      await w.reload();
+    } catch (_) {}
+  }
+
+  Future<void> _openExternal() async {
+    final u = _url;
+    if (u == null) return;
+    final ok = await launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication);
+    if (ok != true && mounted) showToast(context, 'No browser app found for this link.');
+  }
+
+  void _more() {
+    showAppSheet<void>(context, builder: (ctx) {
+      void run(VoidCallback fn) {
+        Navigator.pop(ctx);
+        fn();
+      }
+
+      return SheetList(children: [
+        const SheetLabel('Preview'),
+        SheetItem(
+          icon: IconsaxPlusBroken.mobile,
+          label: 'Phone layout',
+          onTap: () => run(() => setState(() => _width = 0)),
+          trailing: _width == 0
+              ? Icon(IconsaxPlusBroken.tick_circle, size: 22, color: context.c.ink)
+              : null,
+        ),
+        SheetItem(
+          icon: IconsaxPlusBroken.monitor,
+          label: 'Desktop layout',
+          subtitle: 'Renders pages at desktop width',
+          onTap: () => run(() => setState(() => _width = 768)),
+          trailing: _width != 0
+              ? Icon(IconsaxPlusBroken.tick_circle, size: 22, color: context.c.ink)
+              : null,
+        ),
+        SheetItem(
+          icon: IconsaxPlusBroken.command_square,
+          label: 'Console (eruda)',
+          subtitle: 'Full web console: log, network, elements',
+          onTap: () => run(_toggleEruda),
+          trailing: _eruda
+              ? Icon(IconsaxPlusBroken.tick_circle, size: 22, color: context.c.ink)
+              : null,
+        ),
+        SheetItem(
+          icon: IconsaxPlusBroken.arrow_right_3,
+          label: 'Forward',
+          disabled: !_canForward,
+          onTap: () => run(() => _web?.goForward()),
+        ),
+        SheetItem(
+          icon: IconsaxPlusBroken.external_drive,
+          label: 'Open in browser',
+          onTap: () => run(_openExternal),
+        ),
+        SheetItem(
+          icon: IconsaxPlusBroken.refresh,
+          label: 'Reload',
+          onTap: () => run(() => _web?.reload()),
+        ),
+      ]);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final m = MediaQuery.of(context);
     final g = context.gutter;
-    Widget sizeBtn(int w, IconData icon) => RoundButton(
-        icon: icon, selected: _width == w, onTap: () => setState(() => _width = w));
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
@@ -112,81 +204,98 @@ class _PreviewScreenState extends State<PreviewScreen> {
                   semanticLabel: 'Close preview'),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(baseName(widget.path),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.headerTitle.copyWith(color: c.ink)),
-                  Text(_url ?? 'Starting server...',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.caption.copyWith(color: c.muted)),
-                ]),
+                child: Pressable(
+                  scale: 0.99,
+                  onTap: _more,
+                  builder: (_, _) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(baseName(widget.path),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.headerTitle.copyWith(color: c.ink)),
+                      Text(_url ?? 'Starting server...',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.caption.copyWith(color: c.muted)),
+                    ],
+                  ),
+                ),
               ),
-              sizeBtn(0, IconsaxPlusBroken.mobile),
-              const SizedBox(width: 6),
-              sizeBtn(768, IconsaxPlusBroken.element_equal),
-              const SizedBox(width: 6),
               RoundButton(
                   icon: IconsaxPlusBroken.refresh,
-                  onTap: () {
-                    _web?.reload();
-                  }),
+                  onTap: () => _web?.reload(),
+                  semanticLabel: 'Reload'),
               const SizedBox(width: 6),
               RoundButton(
-                  icon: IconsaxPlusBroken.command_square,
-                  selected: _console,
-                  onTap: () => setState(() => _console = !_console)),
+                  icon: IconsaxPlusBroken.more,
+                  selected: _width != 0 || _eruda,
+                  onTap: _more,
+                  semanticLabel: 'More options'),
             ]),
           ),
-          if (_loading && _error == null) LinearProgressIndicator(minHeight: 2, color: c.ink, backgroundColor: c.divider),
+          if (_loading && _error == null)
+            LinearProgressIndicator(minHeight: 2, color: c.ink, backgroundColor: c.divider),
           Expanded(
             child: _error != null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Text(_error!,
-                          textAlign: TextAlign.center,
-                          style: AppText.small.copyWith(color: c.danger)),
-                    ),
-                  )
+                ? _errorPage(c)
                 : _web == null
                     ? const SizedBox.shrink()
                     : Center(
                         child: Container(
                           width: _width == 0 ? double.infinity : _width.toDouble(),
                           decoration: BoxDecoration(
-                            border: _width == 0 ? null : Border.symmetric(vertical: BorderSide(color: c.border)),
+                            border: _width == 0
+                                ? null
+                                : Border.symmetric(vertical: BorderSide(color: c.border)),
                           ),
                           child: WebViewWidget(controller: _web!),
                         ),
                       ),
           ),
-          if (_console)
-            Container(
-              height: 170,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: c.surface,
-                border: Border(top: BorderSide(color: c.border)),
-              ),
-              child: _log.isEmpty
-                  ? Center(child: Text('Console is empty', style: AppText.small.copyWith(color: c.muted)))
-                  : ListView.builder(
-                      padding: const EdgeInsets.all(12),
-                      itemCount: _log.length,
-                      itemBuilder: (_, i) {
-                        final l = _log[i];
-                        final col = l.level == 'error'
-                            ? c.danger
-                            : l.level == 'warning'
-                                ? c.syntax.number
-                                : c.ink;
-                        return Text(l.text, style: AppText.monoSmall.copyWith(color: col));
-                      },
-                    ),
-            ),
           SizedBox(height: m.padding.bottom),
+        ]),
+      ),
+    );
+  }
+
+  /// A browser-style error page: what failed, Retry and the raw message —
+  /// subresource noise never lands here.
+  Widget _errorPage(AppColors c) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(color: c.neutral, borderRadius: context.rad('card')),
+            child: Icon(IconsaxPlusBroken.warning_2, size: 34, color: c.ink),
+          ),
+          const SizedBox(height: 18),
+          Text('This page did not load',
+              style: AppText.pageTitle.copyWith(color: c.ink)),
+          const SizedBox(height: 6),
+          Text('The page could not be displayed.',
+              textAlign: TextAlign.center,
+              style: AppText.small.copyWith(color: c.muted)),
+          const SizedBox(height: 20),
+          AppButton(
+              label: 'Retry',
+              icon: IconsaxPlusBroken.refresh,
+              onTap: () {
+                setState(() {
+                  _error = null;
+                  _loading = true;
+                });
+                _web?.reload();
+              }),
+          const SizedBox(height: 14),
+          Text(_error ?? '',
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: AppText.caption.copyWith(color: c.hint)),
         ]),
       ),
     );

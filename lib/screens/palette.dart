@@ -97,7 +97,7 @@ List<_Cmd> _commands(BuildContext context, AppState s) {
         _Cmd(IconsaxPlusBroken.play, 'Run / preview', () => openPreview(context, tab.path), hint: 'HTML, Markdown, SVG'),
       _Cmd(IconsaxPlusBroken.close_square, 'Close all tabs', s.closeAllTabs),
     ],
-    _Cmd(IconsaxPlusBroken.command_square, s.terminalOpen ? 'Hide terminal' : 'Show terminal', s.toggleTerminal),
+    _Cmd(IconsaxPlusBroken.command_square, s.terminalOpen ? 'Hide terminal' : 'Show terminal', () => openTerminalFlow(context)),
     _Cmd(IconsaxPlusBroken.code_circle, 'Git panel', () => openGitPanel(context)),
     if (s.root != null && s.fs is LocalFileService) ...[
       if (!Repo.isRepo(s.root!))

@@ -37,6 +37,7 @@ class FtpConnection {
     this.acceptBadCertificate = false,
     this.privateKeyPem = '',
     this.keyPassphrase = '',
+    this.hostKey = '',
   });
 
   final String id;
@@ -50,6 +51,9 @@ class FtpConnection {
 
   /// SFTP: OpenSSH private key (PEM). When empty, password login is used.
   String privateKeyPem, keyPassphrase;
+
+  /// SFTP: SHA256 host key pinned on first connect (trust on first use).
+  String hostKey;
 
   int get defaultPort => kind.defaultPort;
 
@@ -68,6 +72,7 @@ class FtpConnection {
         'acceptBadCertificate': acceptBadCertificate,
         'privateKeyPem': privateKeyPem,
         'keyPassphrase': keyPassphrase,
+        'hostKey': hostKey,
       };
 
   factory FtpConnection.fromJson(Map<String, dynamic> j) => FtpConnection(
@@ -85,6 +90,7 @@ class FtpConnection {
         acceptBadCertificate: j['acceptBadCertificate'] as bool? ?? false,
         privateKeyPem: j['privateKeyPem'] as String? ?? '',
         keyPassphrase: j['keyPassphrase'] as String? ?? '',
+        hostKey: j['hostKey'] as String? ?? '',
       );
 
   FtpConnection copyWith({String? name, int? port}) => FtpConnection(
@@ -98,6 +104,7 @@ class FtpConnection {
         rootPath: rootPath,
         kind: kind,
         acceptBadCertificate: acceptBadCertificate,
+        hostKey: hostKey,
         privateKeyPem: privateKeyPem,
         keyPassphrase: keyPassphrase,
       );

@@ -103,9 +103,19 @@ class PreviewServer {
   static const _reload =
       "<script>(function(){var v=null;setInterval(function(){fetch('/__version',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){if(v===null)v=t;else if(v!==t)location.reload();}).catch(function(){});},700);})();</script>";
 
+  /// Loads eruda (the mobile web console) when the preview screen asked for
+  /// it: the flag lives in sessionStorage, so it survives reloads and applies
+  /// to every page of this preview until switched off.
+  static const _eruda =
+      "<script>(function(){try{if(sessionStorage.getItem('__eruda')==='1'){"
+      "var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/eruda@3/eruda.min.js';"
+      "s.onload=function(){eruda.init();};"
+      "(document.head||document.documentElement).appendChild(s);}}catch(e){}})();</script>";
+
   String _inject(String html) {
     final i = html.toLowerCase().lastIndexOf('</body>');
-    return i < 0 ? '$html$_reload' : '${html.substring(0, i)}$_reload${html.substring(i)}';
+    final tail = '$_reload$_eruda';
+    return i < 0 ? '$html$tail' : '${html.substring(0, i)}$tail${html.substring(i)}';
   }
 
   String _hex(Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
@@ -133,7 +143,7 @@ th{background:${_hex(c.neutral)}}
 img{max-width:100%}
 hr{border:0;border-top:1px solid ${_hex(c.border)};margin:2em 0}
 input[type=checkbox]{margin-right:.5em}
-</style></head><body><main>$body</main></body></html>''';
+</style></head><body><main>$body</main>$_reload$_eruda</body></html>''';
   }
 
   ContentType _mime(String ext) {

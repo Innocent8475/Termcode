@@ -9,9 +9,10 @@ import '../../widgets/app_slider.dart';
 import '../../widgets/app_switch.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/round_button.dart';
-import '../../widgets/veil.dart';
 
-/// Page frame: veiled header with back button and centred title, scrolling body.
+/// Page frame: solid header (back button, centred title) with a hairline
+/// divider, scrolling body — no transparent fade, content simply slides
+/// under the opaque bar like in the system settings app.
 class SettingsScaffold extends StatelessWidget {
   const SettingsScaffold({super.key, required this.title, required this.children, this.action});
   final String title;
@@ -28,7 +29,7 @@ class SettingsScaffold extends StatelessWidget {
       body: Stack(children: [
         Positioned.fill(
           child: ListView(
-            padding: EdgeInsets.fromLTRB(g, 72 + m.padding.top, g, 40 + m.padding.bottom),
+            padding: EdgeInsets.fromLTRB(g, 88 + m.padding.top, g, 40 + m.padding.bottom),
             children: children,
           ),
         ),
@@ -36,21 +37,23 @@ class SettingsScaffold extends StatelessWidget {
           top: 0,
           left: 0,
           right: 0,
-          child: TopVeil(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(g, 8, g, 14),
-              child: Row(children: [
-                RoundButton(
-                    icon: IconsaxPlusBroken.arrow_left_1,
-                    onTap: () => Navigator.pop(context),
-                    semanticLabel: 'Back'),
-                Expanded(
-                    child: Text(title,
-                        textAlign: TextAlign.center,
-                        style: AppText.headerTitle.copyWith(color: c.ink))),
-                SizedBox(width: context.sz('iconButton'), child: action),
-              ]),
+          child: Container(
+            decoration: BoxDecoration(
+              color: c.bg,
+              border: Border(bottom: BorderSide(color: c.divider, width: 1)),
             ),
+            padding: EdgeInsets.fromLTRB(g, 8, g, 14),
+            child: Row(children: [
+              RoundButton(
+                  icon: IconsaxPlusBroken.arrow_left_1,
+                  onTap: () => Navigator.pop(context),
+                  semanticLabel: 'Back'),
+              Expanded(
+                  child: Text(title,
+                      textAlign: TextAlign.center,
+                      style: AppText.headerTitle.copyWith(color: c.ink))),
+              SizedBox(width: context.sz('iconButton'), child: action),
+            ]),
           ),
         ),
       ]),

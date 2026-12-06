@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../config/app_paths.dart';
@@ -146,6 +148,19 @@ class UbuntuService extends ChangeNotifier {
         await _download(_rootfsUrl, tgz);
       }
 
+      // integrity: compare with Ubuntu's published SHA256SUMS
+      _setProgress('Verifying download…');
+      final want = await _expectedSha256();
+      if (want != null) {
+        final got = await _sha256Of(tgz);
+        if (got != want) {
+          try {
+            tgz.deleteSync();
+          } catch (_) {}
+          throw 'The download is corrupted (checksum mismatch). Please retry.';
+        }
+      }
+
       // never unpack on top of an older (possibly damaged) attempt
       _setProgress('Extracting Ubuntu…');
       await _wipeDir(rootfs);
@@ -217,29 +232,68 @@ class UbuntuService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _download(String url, File dest) async {
-    // A direct download would leave a truncated file behind when the app
-    // is closed mid-transfer — and that partial file would then "exist",
-    // so every retry would unpack garbage. Download to .part, rename once
-    // the server says it is done.
-    final part = File('${dest.path}.part');
-    if (part.existsSync()) part.deleteSync();
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
+  /// Checksum list that Ubuntu publishes next to the image.
+  String get _sumsUrl => '${_rootfsUrl.substring(0, _rootfsUrl.lastIndexOf('/') + 1)}SHA256SUMS';
+
+  /// SHA-256 of the image from SHA256SUMS, or null when the list cannot be
+  /// fetched or does not name this file (then the check is skipped).
+  Future<String?> _expectedSha256() async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
     try {
-      final req = await client.getUrl(Uri.parse(url));
+      final req = await client.getUrl(Uri.parse(_sumsUrl));
       req.headers.set('User-Agent', 'TermCode/1.0');
       final res = await req.close();
-      if (res.statusCode != 200) {
+      if (res.statusCode != 200) return null;
+      final text = await res.transform(utf8.decoder).join();
+      final name = _rootfsUrl.substring(_rootfsUrl.lastIndexOf('/') + 1);
+      for (final line in const LineSplitter().convert(text)) {
+        final m = RegExp(r'^([0-9a-fA-F]{64})\s+\*?(.+)$').firstMatch(line.trim());
+        if (m != null && m.group(2) == name) return m.group(1)!.toLowerCase();
+      }
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<String> _sha256Of(File f) async => (await sha256.bind(f.openRead()).first).toString();
+
+  /// Downloads [url] into [dest]. The transfer goes to `<dest>.part` and is
+  /// resumed with an HTTP Range request after an interruption; the file is
+  /// renamed only when it is complete.
+  Future<void> _download(String url, File dest, {bool retried = false}) async {
+    final part = File('${dest.path}.part');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
+    try {
+      var have = part.existsSync() ? part.lengthSync() : 0;
+      final req = await client.getUrl(Uri.parse(url));
+      req.headers.set('User-Agent', 'TermCode/1.0');
+      if (have > 0) req.headers.set('Range', 'bytes=$have-');
+      final res = await req.close();
+      if (res.statusCode == 416 && !retried) {
+        // the partial file does not fit the server copy: start over
+        await res.drain<void>();
+        if (part.existsSync()) part.deleteSync();
+        client.close();
+        await _download(url, dest, retried: true);
+        return;
+      }
+      final resumed = res.statusCode == 206;
+      if (res.statusCode != 200 && !resumed) {
         throw 'Download failed (HTTP ${res.statusCode}).';
       }
-      final total = res.contentLength > 0 ? res.contentLength : 27660560;
-      final sink = part.openSync(mode: FileMode.write);
-      var got = 0;
+      if (!resumed) have = 0;
+      final remaining = res.contentLength;
+      final total = remaining > 0 ? have + remaining : 27660560;
+      final sink = part.openSync(mode: resumed ? FileMode.append : FileMode.write);
+      var got = have;
       try {
         await for (final chunk in res) {
           sink.writeFromSync(chunk);
           got += chunk.length;
-          progressValue = got / total;
+          progressValue = (got / total).clamp(0.0, 1.0).toDouble();
           progress = 'Downloading Ubuntu… ${(got / 1048576).toStringAsFixed(1)} MB';
           notifyListeners();
         }
@@ -247,18 +301,13 @@ class UbuntuService extends ChangeNotifier {
         sink.flushSync();
         sink.closeSync();
       }
-      if (total > 0 && got != total) {
-        throw 'Download stopped early ($got of $total bytes).';
+      if (remaining > 0 && got != total) {
+        // keep the partial file: the next try continues from here
+        throw 'Download stopped early ($got of $total bytes). Retry to resume.';
       }
       part.renameSync(dest.path);
       progressValue = null;
     } finally {
-      if (part.existsSync() && !dest.existsSync()) {
-        // failed transfer: drop the partial file so a retry starts clean
-        try {
-          part.deleteSync();
-        } catch (_) {}
-      }
       client.close();
     }
   }
@@ -425,6 +474,14 @@ class UbuntuService extends ChangeNotifier {
       File('$rootfs/etc/resolv.conf').writeAsStringSync(dns);
     } catch (_) {}
 
+    // apt drops privileges to the _apt user; PRoot cannot honour that, so tell
+    // apt to stay root (otherwise `apt update` prints sandbox/setgroups errors).
+    try {
+      final aptDir = Directory('$rootfs/etc/apt/apt.conf.d')..createSync(recursive: true);
+      File('${aptDir.path}/99termcode').writeAsStringSync(
+          'APT::Sandbox::User "root";\nAcquire::Retries "3";\n');
+    } catch (_) {}
+
     // a friendly prompt + handy aliases
     const bashrc = r'''
 # TermCode Ubuntu prompt
@@ -434,30 +491,62 @@ case "$-" in *i*)
   alias la='ls -A'
   alias l='ls -CF'
   alias update='apt update && apt upgrade -y'
+  export PATH="$HOME/bin:$PATH"
 ;; esac
 ''';
     try {
+      Directory('$rootfs/root/bin').createSync(recursive: true);
       File('$rootfs/root/.bashrc').writeAsStringSync(bashrc);
       File('$rootfs/root/.profile').writeAsStringSync(
           '[ -n "\$BASH_VERSION" ] && [ -f \$HOME/.bashrc ] && . \$HOME/.bashrc\n');
     } catch (_) {}
-    ensureSharedLink();
+    ensureStorageLinks();
   }
 
-  /// Makes `/shared` a real symlink in the rootfs so it shows up in the
-  /// in-app file browser (a proot bind mount alone is invisible there):
-  /// `shared -> /storage/emulated/0` resolves on the host — and inside the
-  /// container through the /storage/emulated/0 bind. One lives at the
-  /// container root (Ubuntu/shared), one in the home the browser opens.
-  void ensureSharedLink() {
+  /// Termux-style storage links inside the container — real symlinks in the
+  /// rootfs, not just proot bind mounts, so they show up in the in-app file
+  /// browser AND git / node / anything installed with apt resolves them:
+  ///   /sdcard                 -> /storage/emulated/0   (Termux's path)
+  ///   /storage/self/primary   -> /storage/emulated/0   (Android's canonical)
+  ///   /shared, ~/shared       -> /storage/emulated/0   (TermCode's)
+  ///   ~/storage/downloads|dcim|pictures|music|movies   (termux-setup-storage)
+  /// Because the app itself lives on the same filesystem, the links even
+  /// resolve on the host side — browsing the Ubuntu home in the file manager
+  /// shows the real phone folders through them.
+  void ensureStorageLinks() {
     if (!ready) return;
-    for (final dir in [rootfs, '$rootfs/root']) {
+    void link(String path, String target) {
       try {
-        final link = Link('$dir/shared');
-        final t = FileSystemEntity.typeSync(link.path, followLinks: false);
-        if (t != FileSystemEntityType.notFound) continue; // already there
-        link.createSync('/storage/emulated/0');
+        final l = Link(path);
+        final t = FileSystemEntity.typeSync(path, followLinks: false);
+        if (t == FileSystemEntityType.notFound) {
+          l.createSync(target);
+        } else if (t == FileSystemEntityType.link && l.targetSync() != target) {
+          // stale target (layout changed between versions): fix it
+          l.deleteSync();
+          l.createSync(target);
+        }
       } catch (_) {}
+    }
+
+    link('$rootfs/sdcard', '/storage/emulated/0');
+    link('$rootfs/shared', '/storage/emulated/0');
+    link('$rootfs/root/shared', '/storage/emulated/0');
+    try {
+      Directory('$rootfs/storage/self').createSync(recursive: true);
+      link('$rootfs/storage/self/primary', '/storage/emulated/0');
+    } catch (_) {}
+    try {
+      Directory('$rootfs/root/storage').createSync(recursive: true);
+    } catch (_) {}
+    link('$rootfs/root/storage/shared', '/storage/emulated/0');
+    for (final d in const ['downloads', 'dcim', 'pictures', 'music', 'movies']) {
+      final dir = switch (d) {
+        'downloads' => 'Download',
+        'dcim' => 'DCIM',
+        _ => d[0].toUpperCase() + d.substring(1),
+      };
+      link('$rootfs/root/storage/$d', '/storage/emulated/0/$dir');
     }
   }
 
@@ -637,13 +726,22 @@ case "$-" in *i*)
   String get welcome {
     const b = '\x1b[1;32m', d = '\x1b[1;34m', r = '\x1b[0m', m = '\x1b[2m';
     return '${b}Welcome to Ubuntu Linux in TermCode!$r\r\n'
+        '${m}Ubuntu $_ubuntuVersion LTS on PRoot, no root needed. Some kernel features '
+        'are not available.$r\r\n'
         '\r\n'
-        'Working with packages:\r\n'
+        'Your phone storage: $d~/storage$r (Termux-style), also $d/sdcard$r\r\n'
+        'and $d/storage/emulated/0$r. The editor and this terminal use the\r\n'
+        'same files — drop scripts in $d~/bin$r to run them from anywhere.\r\n'
         '\r\n'
-        ' $m-$r Search:    ${d}apt search <query>$r\r\n'
-        ' $m-$r Install:   ${d}apt install <package>$r\r\n'
-        ' $m-$r Uninstall: ${d}apt remove <package>$r\r\n'
-        ' $m-$r Upgrade:   ${d}apt update && apt upgrade$r\r\n'
+        'Get started:\r\n'
+        '\r\n'
+        ' $m-$r First run:  ${d}apt update$r\r\n'
+        ' $m-$r Tools:      ${d}apt install git nano curl$r\r\n'
+        ' $m-$r Languages:  ${d}apt install python3 nodejs npm build-essential$r\r\n'
+        ' $m-$r Search:     ${d}apt search <query>$r\r\n'
+        ' $m-$r Remove:     ${d}apt remove <package>$r\r\n'
+        ' $m-$r Upgrade:    ${d}apt update && apt upgrade$r\r\n'
+        ' $m-$r Your files: ${d}cd ~/storage/downloads$r\r\n'
         '\r\n';
   }
 

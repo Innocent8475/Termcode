@@ -19,6 +19,7 @@ class SshConnection {
     this.keyPassphrase,
     this.acceptAnyHostKey = true,
     this.hostKeyFingerprint,
+    this.onHostKeySeen,
   });
 
   final String host;
@@ -29,6 +30,10 @@ class SshConnection {
   final String? keyPassphrase;
   final bool acceptAnyHostKey;
   final String? hostKeyFingerprint;
+
+  /// Called with `SHA256:<base64>` the first time a host is seen (trust on first use).
+  final void Function(String fingerprint)? onHostKeySeen;
+  bool _keyMismatch = false;
 
   SSHClient? _client;
   SftpClient? _sftp;
@@ -67,17 +72,27 @@ class SshConnection {
       throw FsException('SSH login to $host timed out.');
     } catch (e) {
       client.close();
-      throw FsException('SSH login failed: $_clean(e)');
+      if (_keyMismatch) {
+        throw FsException('The host key of $host changed. If the server was reinstalled, open the connection and tap Forget host key.');
+      }
+      throw FsException('SSH login failed: ${_clean(e)}');
     }
     _client = client;
     return client;
   }
 
   bool _verify(String type, Uint8List fingerprint) {
-    _fingerprintSeen = utf8Decode(fingerprint);
+    final seen = utf8Decode(fingerprint);
+    _fingerprintSeen = seen;
+    _keyMismatch = false;
     final want = hostKeyFingerprint;
-    if (want == null || want.isEmpty) return acceptAnyHostKey;
-    return _fingerprintSeen!.replaceAll('=', '') == want.replaceAll('=', '');
+    if (want == null || want.isEmpty) {
+      onHostKeySeen?.call(seen); // first contact: remember this key
+      return true;
+    }
+    if (seen.replaceAll('=', '') == want.replaceAll('=', '')) return true;
+    _keyMismatch = true;
+    return acceptAnyHostKey; // a changed key is only accepted when allowed
   }
 
   static String utf8Decode(Uint8List b) => String.fromCharCodes(b);
@@ -91,7 +106,7 @@ class SshConnection {
       _sftpBroken = false;
       return fresh;
     } catch (e) {
-      throw FsException('SFTP is not available on this server: $_clean(e)');
+      throw FsException('SFTP is not available on this server: ${_clean(e)}');
     }
   }
 
@@ -195,6 +210,7 @@ class SftpFileService implements FileService {
             name: n.filename,
             isDir: isDir,
             size: n.attr.size,
+            isSymlink: n.longname.startsWith('l'),
             modified: n.attr.modifyTime == null
                 ? null
                 : DateTime.fromMillisecondsSinceEpoch(n.attr.modifyTime! * 1000),

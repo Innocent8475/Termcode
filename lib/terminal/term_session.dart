@@ -11,11 +11,15 @@ import '../config/app_paths.dart';
 /// PTY. On Android the shell is bash inside the proot Ubuntu container; the
 /// raw /system/bin/sh is the fallback.
 class TermSession extends ChangeNotifier {
-  TermSession(this.title, {this.label = 'sh'});
+  TermSession(this.title, {this.label = 'sh', int maxLines = 10000})
+      : terminal = Terminal(maxLines: maxLines.clamp(500, 100000).toInt());
 
   final String title;
   final String label;
-  final Terminal terminal = Terminal(maxLines: 10000);
+
+  /// Scrollback depth follows the terminal setting (was always 10 000 before,
+  /// which made the "Scrollback lines" setting a no-op).
+  final Terminal terminal;
   final TerminalController controller = TerminalController();
   Pty? _pty;
   bool ctrl = false;

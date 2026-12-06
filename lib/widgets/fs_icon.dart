@@ -7,10 +7,14 @@ import '../theme/app_colors.dart';
 /// fitting glyph — the tree and the file browser share this, so "what am I
 /// opening" is visible at a glance.
 class FsIcon extends StatelessWidget {
-  const FsIcon({super.key, required this.isDir, this.ext = '', this.size = 24});
+  const FsIcon({super.key, required this.isDir, this.ext = '', this.size = 24, this.symlink = false});
   final bool isDir;
   final String ext;
   final double size;
+
+  /// Draws a small arrow badge at the bottom-right (file-manager style) so
+  /// links like /sdcard or ~/storage stand out from real folders.
+  final bool symlink;
 
   static const _blue = Color(0xFF2F7BF6);
   static const _amber = Color(0xFFF5A623);
@@ -22,6 +26,35 @@ class FsIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    if (!symlink) return _glyph(c);
+    // link badge: the glyph with a small arrow chip, like desktop managers
+    final badge = size / 2.6;
+    return SizedBox(
+      width: size + 2,
+      height: size,
+      child: Stack(clipBehavior: Clip.none, children: [
+        Align(alignment: Alignment.topLeft, child: _glyph(c)),
+        Positioned(
+          right: 0,
+          bottom: 0,
+          child: Container(
+            width: badge,
+            height: badge,
+            decoration: BoxDecoration(
+              color: c.bg,
+              shape: BoxShape.circle,
+              border: Border.all(color: c.border, width: 0.8),
+            ),
+            alignment: Alignment.center,
+            child: Icon(IconsaxPlusBroken.arrow_up_2,
+                size: badge * 0.62, color: c.muted),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _glyph(AppColors c) {
     if (isDir) return Icon(IconsaxPlusBroken.folder_2, size: size + 1, color: c.ink);
     switch (ext) {
       // code, by ecosystem colour

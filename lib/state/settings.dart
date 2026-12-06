@@ -39,6 +39,7 @@ class Settings {
     'sortBy': 'name',
     'restoreSession': true,
     // terminal
+    'termPlacement': 'tab',
     'termFontSize': 12,
     'termUseAppFont': true,
     'termFont': 'JetBrainsMono',

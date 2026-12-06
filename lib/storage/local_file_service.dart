@@ -39,6 +39,7 @@ class LocalFileService implements FileService {
             path: e.path,
             name: name,
             isDir: resolved == FileSystemEntityType.directory,
+            isSymlink: true,
           ));
         } else if (e is File) {
           int? size;

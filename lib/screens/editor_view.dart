@@ -40,7 +40,9 @@ class EditorView extends StatelessWidget {
     final tab = s.active;
     final g = context.gutter;
     final keyboard = m.viewInsets.bottom > 0;
-    final previewable = tab != null && AppState.canPreview(tab.path);
+    final termTab = s.settings.s('termPlacement') == 'tab';
+    final showTerm = termTab && s.showTermTab && s.terms.isNotEmpty;
+    final previewable = tab != null && AppState.canPreview(tab.path) && !showTerm;
     final isMd = tab != null && const {'md', 'markdown'}.contains(tab.ext);
     final dur = context.cfg.motion('base');
 
@@ -78,37 +80,38 @@ class EditorView extends StatelessWidget {
               if (previewable) ...[
                 RoundButton(
                     icon: isMd ? IconsaxPlusBroken.eye : IconsaxPlusBroken.play,
-                    accent: true,
                     onTap: () => openPreview(context, tab.path),
                     semanticLabel: isMd ? 'Preview' : 'Run'),
                 const SizedBox(width: 8),
               ],
               RoundButton(
                   icon: IconsaxPlusBroken.sidebar_bottom,
-                  selected: s.terminalOpen,
-                  onTap: s.toggleTerminal,
+                  selected: s.termVisible,
+                  onTap: () => openTerminalFlow(context),
                   semanticLabel: 'Terminal'),
             ]),
           ),
         ),
-        if (s.tabs.isNotEmpty) _TabBar(gutter: g),
+        if (s.tabs.isNotEmpty || (termTab && s.terms.isNotEmpty)) _TabBar(gutter: g),
         // ---- editor ----
         Expanded(
-          child: tab == null
-              ? const _EmptyState()
-              : tab.isMedia
-                  ? _MediaView(key: ValueKey('media|${tab.path}'), tab: tab)
-                  : _CodeArea(
-                      key: ValueKey('${tab.path}|${s.settings.b('folding')}|${s.settings.i('tabSize')}'),
-                      tab: tab),
+          child: showTerm
+              ? const TerminalSurface()
+              : tab == null
+                  ? const _EmptyState()
+                  : tab.isMedia
+                      ? _MediaView(key: ValueKey('media|${tab.path}'), tab: tab)
+                      : _CodeArea(
+                          key: ValueKey('${tab.path}|${s.settings.b('folding')}|${s.settings.i('tabSize')}'),
+                          tab: tab),
         ),
-        const TerminalDrawer(),
+        if (!termTab) const TerminalDrawer(),
         // ---- footer: status slides away with the keyboard, keys away with the terminal ----
         AnimatedSize(
           duration: dur,
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
-          child: keyboard
+          child: keyboard || showTerm
               ? const SizedBox(width: double.infinity)
               : Padding(
                   padding: EdgeInsets.symmetric(horizontal: g),
@@ -119,7 +122,7 @@ class EditorView extends StatelessWidget {
           duration: dur,
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
-          child: (s.terminalOpen || !s.settings.b('keyRow'))
+          child: (s.termVisible || !s.settings.b('keyRow'))
               ? SizedBox(width: double.infinity, height: keyboard ? 0 : m.padding.bottom + 8)
               : Padding(
                   padding: EdgeInsets.only(bottom: keyboard ? 6 : 10 + m.padding.bottom, top: 2),
@@ -145,6 +148,7 @@ class _TabBar extends StatefulWidget {
 
 class _TabBarState extends State<_TabBar> {
   final List<GlobalKey> _keys = [];
+  final GlobalKey _termKey = GlobalKey();
 
   @override
   void didUpdateWidget(covariant _TabBar old) {
@@ -152,11 +156,21 @@ class _TabBarState extends State<_TabBar> {
     final app = AppScope.of(context);
     // A new tab was opened or the active tab changed: keep it visible.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || app.activeIndex < 0 || app.activeIndex >= _keys.length) return;
-      final ctx = _keys[app.activeIndex].currentContext;
-      if (ctx != null) {
-        Scrollable.ensureVisible(ctx,
-            alignment: 0.5, duration: const Duration(milliseconds: 220));
+      if (!mounted) return;
+      final showTerm =
+          app.settings.s('termPlacement') == 'tab' && app.showTermTab;
+      if (showTerm) {
+        final ctx = _termKey.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(ctx,
+              alignment: 0.5, duration: const Duration(milliseconds: 220));
+        }
+      } else if (app.activeIndex >= 0 && app.activeIndex < _keys.length) {
+        final ctx = _keys[app.activeIndex].currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(ctx,
+              alignment: 0.5, duration: const Duration(milliseconds: 220));
+        }
       }
     });
   }
@@ -165,6 +179,7 @@ class _TabBarState extends State<_TabBar> {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final c = context.c;
+    final termTab = s.settings.s('termPlacement') == 'tab';
     while (_keys.length < s.tabs.length) {
       _keys.add(GlobalKey());
     }
@@ -177,6 +192,11 @@ class _TabBarState extends State<_TabBar> {
         children: [
           for (var i = 0; i < s.tabs.length; i++)
             KeyedSubtree(key: _keys[i], child: _TabPill(index: i)),
+          // terminal sessions live as pills in the same strip, like open files
+          if (termTab)
+            for (var i = 0; i < s.terms.length; i++)
+              KeyedSubtree(
+                  key: i == s.activeTerm ? _termKey : null, child: _TermPill(index: i)),
           Pressable(
             scale: 0.92,
             semanticLabel: 'New file',
@@ -190,6 +210,55 @@ class _TabBarState extends State<_TabBar> {
                 child: Icon(IconsaxPlusBroken.add, size: 22, color: c.ink)),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A terminal session as a tab pill (the "terminal as a tab" placement).
+class _TermPill extends StatelessWidget {
+  const _TermPill({required this.index});
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final c = context.c;
+    if (index >= s.terms.length) return const SizedBox.shrink();
+    final t = s.terms[index];
+    final active = s.showTermTab && index == s.activeTerm;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: Pressable(
+        scale: 0.97,
+        onTap: () => s.setActiveTerm(index),
+        builder: (_, _) => AnimatedContainer(
+          duration: context.cfg.motion('base'),
+          height: context.sz('tab'),
+          padding: EdgeInsets.only(left: 12, right: active ? 4 : 12),
+          decoration: BoxDecoration(
+            color: active ? c.surface : Colors.transparent,
+            borderRadius: context.rad('tab'),
+            border: Border.all(color: active ? c.border : Colors.transparent, width: 0.8),
+          ),
+          child: Row(children: [
+            Icon(IconsaxPlusBroken.command_square,
+                size: 18, color: t.alive ? (active ? c.ink : c.muted) : c.hint),
+            const SizedBox(width: 9),
+            Text('${t.label} ${t.title}',
+                style: AppText.bodyMedium.copyWith(color: active ? c.ink : c.muted, fontSize: 16)),
+            if (active)
+              Pressable(
+                scale: 0.9,
+                semanticLabel: 'Close terminal',
+                onTap: () => s.closeTerminalTab(index),
+                builder: (_, _) => Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Icon(IconsaxPlusBroken.close_circle, size: 19, color: c.muted),
+                ),
+              ),
+          ]),
+        ),
       ),
     );
   }
@@ -357,6 +426,12 @@ class _CodeAreaState extends State<_CodeArea> {
                   DefaultCodeChunkIndicator(width: 18, controller: chunk, notifier: notifier),
               ])
           : null,
+      // slim mobile-style scrollbars (Acode-like): 3 px thumbs that fade in
+      // while scrolling, instead of the long always-on desktop bars
+      scrollbarBuilder: (context, child, details) => _EditorScrollbar(
+          controller: details.controller,
+          horizontal: details.direction == AxisDirection.right,
+          child: child),
       toolbarController: MobileSelectionToolbarController(
         builder: ({
           required context,
@@ -823,6 +898,34 @@ void showInsertSheet(BuildContext context, CodeLineEditingController ctl, Lang l
   });
 }
 
+// --------------------------------------------------------------- scrollbars
+
+/// Slim overlay scrollbar for the code editor: a thin rounded thumb that
+/// appears while scrolling and fades out — like mobile editors (Acode),
+/// not the long always-on desktop bar.
+class _EditorScrollbar extends StatelessWidget {
+  const _EditorScrollbar({required this.controller, required this.horizontal, required this.child});
+  final ScrollController? controller;
+  final bool horizontal;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return RawScrollbar(
+      controller: controller,
+      thumbVisibility: false,
+      thickness: 3,
+      radius: const Radius.circular(4),
+      thumbColor: c.ink.fade(0.4),
+      minThumbLength: 36,
+      padding: horizontal ? const EdgeInsets.only(bottom: 2) : const EdgeInsets.only(right: 2),
+      scrollbarOrientation: horizontal ? ScrollbarOrientation.bottom : ScrollbarOrientation.right,
+      child: child,
+    );
+  }
+}
+
 // --------------------------------------------------------------- media viewer
 
 /// Image / video tab in the editor area: opened from the tree just like a
@@ -875,14 +978,15 @@ class _MediaViewState extends State<_MediaView> {
         return;
       }
       // video: the player wants a real file. Local path? play directly.
-      // Remote (FTP/SFTP): pull it into the app's cache once.
+      // Remote (FTP/SFTP): pull it into the app's cache once — written
+      // asynchronously, a large video must not freeze the UI thread.
       String path = tab.path;
       if (!local) {
         final dir = Directory('${AppPaths.root}/tmp/media');
         dir.createSync(recursive: true);
         final dest = '${dir.path}/${tab.name}';
         final bytes = await app.fs!.readBytes(tab.path);
-        File(dest).writeAsBytesSync(bytes, flush: true);
+        await File(dest).writeAsBytes(bytes, flush: true);
         path = dest;
       }
       final ctl = VideoPlayerController.file(File(path));

@@ -1,0 +1,230 @@
+# TermCode — Changelog: v6 → v7
+
+Everything done on top of the v6 project, in order. Two deliveries: **v7.0**
+(first v7 build, the Ubuntu terminal) and **v7.1** (the latest build).
+
+---
+
+## v8 (review pass)
+
+- **Terminal setup is a confirm popup.** Opening the terminal without Ubuntu now asks first
+  ("About 26 MB will be downloaded, checked and unpacked") and only downloads after
+  you tap Download. No download button inside the drawer anymore; it shows progress, and Retry only after a failure.
+  Every entry point (header button, Tools, command palette, "Open in Terminal") uses the same flow.
+- **Ubuntu download is verified and resumable.** The image is checked against Ubuntu's published
+  `SHA256SUMS`; a mismatch deletes the file and reports it. An interrupted download continues from where it stopped
+  (HTTP Range) instead of starting over.
+- **apt works cleanly under PRoot:** `APT::Sandbox::User "root"` is written into the container.
+- **Richer terminal welcome:** version, where phone storage is mounted (`/shared`), first-run commands.
+- **SFTP bug fixes.** Error messages printed `Closure: ...` instead of the real reason (string
+  interpolation). The "accept any host key" switch was ignored by the real connection; it only affected Test.
+- **SFTP host keys: trust on first use.** The first connection pins the server key; a changed key is refused with a clear message
+  unless "Accept a changed host key" is on. A "Forget" row in the connection form clears the pin.
+
+## v8.1 — File manager, terminal as a tab, eruda console (this build)
+
+### File manager (Files)
+- **A real file manager, not a picker**: browse every storage — internal,
+  FTP/FTPS/SFTP and the Ubuntu container — with files *and* folders.
+  Long-press any entry for the menu: open, open as project, **Open in
+  Terminal** (internal/Ubuntu folders), cut, copy, rename, copy path,
+  details, delete. Multi-select: tap-select once something is selected,
+  or "Select everything here" from the ⋮ menu.
+- **Copy / cut / paste across storages in any direction**: storage → FTP,
+  FTP → Ubuntu, Ubuntu → storage, anything to anything. The clipboard
+  remembers which storage the files came from (the project tree's
+  clipboard too — copy on FTP in the manager, paste into the local
+  project tree and vice versa).
+- **Symlink indicators** everywhere (tree, browser, manager): links like
+  `/sdcard` or `~/storage` get an arrow badge, file links are dimmed,
+  folder links resolve through. The details sheet says "Symlink to …".
+- **New file / new folder / paste** directly in the manager; a paste
+  button with the clipboard count sits in the bottom bar.
+- **FTP/SFTP connecting shows a spinner** over the list instead of a
+  frozen screen.
+
+### Terminal
+- **Terminal as a tab (new default)**: terminal sessions appear as pills
+  in the editor tab strip, like open files; × closes that session, + New
+  starts another. Switch to the old bottom drawer in
+  Settings → Terminal → "Open terminal as" — the visible state carries
+  over when you switch.
+- **Minimize, never kill**: the header terminal button and the Minimize
+  button only hide the terminal — the shells keep running (and keep the
+  keep-alive notification while the app is backgrounded). Sessions end
+  only through their tab's × or a container reinstall. Before, hiding
+  the drawer killed every shell.
+- **Selection toolbar like the editor's**: the same dark floating
+  toolbar (copy / paste / select all / clear) instead of the old bottom
+  chip bar.
+- **Termux-style storage links, for real**: `/sdcard`,
+  `/storage/self/primary`, `/shared` and `~/storage/{shared,downloads,
+  dcim,pictures,music,movies}` are real symlinks in the rootfs — visible
+  in the file manager and resolvable by git / node / anything apt
+  installs. `~/bin` is on PATH for your own scripts.
+- **Scrollback setting applied** (it was silently ignored; the buffer
+  was always 10 000 lines).
+
+### Preview (the browser)
+- **eruda console**: the ⋮ menu has "Console (eruda)" — the full mobile
+  web console (log, network, elements, resources), open and close from
+  its own button in the page. No more half-console strip.
+- **⋮ menu instead of icon clutter**: phone / desktop layout, eruda
+  console, forward, open in the system browser, reload.
+- **Browser-style error handling**: only main-frame failures show the
+  error page (with Retry); missing favicons / blocked subresources no
+  longer break the preview with unrelated errors.
+- **"Open in browser"** hands the preview URL to the system browser
+  (`url_launcher`; manifest queries for Android 11+ visibility).
+
+### Editor & settings
+- **Run/preview button is normal again** — same quiet style as the
+  terminal button (the blue accent fill is gone).
+- **Slim mobile scrollbars**: 3 px rounded thumbs that fade in while
+  scrolling (Acode-like), replacing the long always-on desktop bars —
+  both axes.
+- **Settings search bar**: type "font", "wrap", "ubuntu", "token"…
+  results are live switches for toggles and links into the right page.
+- **Settings headers are solid** (with a hairline divider) instead of
+  the transparent fade, on the settings home and every subpage.
+- Remote videos are pulled and written asynchronously — a big clip no
+  longer freezes the UI thread.
+- Terminal status row / key bar hide while a terminal tab is active;
+  `flutter analyze` clean; 31/31 tests pass (7 new for v8.1).
+
+## v7.0 — Ubuntu terminal container
+
+### Terminal: real Ubuntu on Android
+- bash runs inside a full Ubuntu 22.04 userland via **proot** (proot +
+  loader + libtalloc + libandroid-shmem bundled as jniLibs for arm64,
+  armeabi-v7a and x86_64).
+- Rootfs (~26 MB) is **downloaded and unpacked on first terminal open**,
+  with live progress; the drawer shows the installer until it is ready.
+- Android shared storage is mounted at **/shared** inside the container.
+- DNS (`resolv.conf`) is derived from the device's DNS with public
+  fallbacks; a friendly prompt and aliases (`ll`, `la`, `update`) are
+  written to the container's `.bashrc`.
+- The app's Android group IDs are synced into the container's
+  `/etc/group` so bash stops printing
+  `groups: cannot find name for group ID …`.
+
+### Tar extractor (rootfs unpacking) — rewritten and hardened
+- Understands **PAX and GNU tar records** — no "PaxHeaders" junk files are
+  ever extracted (previously they polluted the rootfs).
+- Extracts in a **background isolate** so the UI never freezes, with a live
+  progress report.
+- Preserves **setuid/setgid bits** in the mode pass.
+- A corrupted header aborts with an error instead of scraping junk.
+- The container is only marked ready after **key files are validated**
+  (missing-file detection, optional full-rootfs junk scan).
+
+### proot reliability fixes
+- `--link2symlink`: Android SELinux denies apps the `link(2)` syscall dpkg
+  uses for its status-database backup — without the flag `apt`/`dpkg`
+  failed with EACCES. With it, package management behaves exactly like on
+  a real system.
+- `libtalloc.so.2` is copied under its real SONAME into the app's
+  hostlibs dir (jniLibs naming rules) so `LD_LIBRARY_PATH` finds it —
+  the old `LD_PRELOAD` trick leaked into the container and printed
+  errors on every shell.
+- **SIGWINCH is sent manually** after every resize (flutter_pty only
+  updates the kernel window size) and the pty size is synced after the
+  first layout — previously typed lines seemed to disappear because the
+  shell kept wrapping at 80 columns.
+
+### Storage location
+- The rootfs, home and config live in the app's **internal storage**
+  (`/data/data/<package>/files`): the shared `Android/data` folder is
+  noexec and case-insensitive, so proot could never run from there.
+- One-time migration carries config/themes/home files over from the old
+  shared-storage location and deletes the useless legacy container.
+- To keep executing binaries from internal storage the app **targets
+  API 28** (same reason Termux does); compileSdk stays current.
+
+### Editor / terminal rendering (vendored forks)
+- **xterm 4.0.0 fork** (`packages/xterm`): long lines wrap **whole words**
+  to the next line instead of splitting them mid-word.
+- **re_editor 0.10.0 fork** (`packages/re_editor`): adds a `fontWeight`
+  field to `CodeEditorStyle` so the terminal/editor can use Medium fonts.
+- `CabinetGrotesk` UI font and additional bundled code fonts.
+
+### App wiring
+- `MainActivity` exposes a **native env channel** (native library dir, ABI,
+  64-bit) so Dart knows which rootfs to download and where proot runs.
+- The Ubuntu home is browsable in the app: **Open from → Ubuntu**
+  (app-private; other apps can't see it; symlinks show).
+- Terminal settings: font family (or follow the app font), weight, size,
+  word wrap, scrollback, extra-keys row.
+- Tests added: `tar_extract_test` (14 cases), `word_wrap_test`.
+
+---
+
+## v7.1 — Fixes & features (latest build)
+
+> Note: the workspace copy of the project was an older partial snapshot
+> (missing `android/`, the Git panel, the vendored packages and the
+> terminal wiring). This build starts from the complete v7.0 project with
+> everything below on top.
+
+### Fixed
+- **Terminal after install**: when the Ubuntu download finished, the
+  drawer kept showing the installer until the app was restarted. The
+  drawer now listens to the Ubuntu service directly — install completes,
+  the session starts, the terminal appears immediately.
+- **Files looked "edited" on open**: the editor compared against the raw
+  file text while re_editor normalises line endings (CRLF) while parsing,
+  so freshly opened files showed as dirty. The dirty baseline is now what
+  the editor actually shows. Regression test included.
+- **Welcome message** replaced — package cheatsheet only, no "exit"
+  hint line. `apt remove` is used because `apt del` is not a real command.
+
+### Terminal
+- **Lazy lifecycle**: no session runs until the terminal drawer is opened;
+  closing the drawer kills the shells — nothing keeps running hidden.
+- New terminals always start at the container's **/root**; the
+  "Start in project folder" setting was removed.
+- **Open in Terminal**: long-press a folder in the tree → new session
+  with its working directory right there.
+- **Background keep-alive**: while a session runs, a quiet Android
+  foreground service (notification) keeps the app process — and every
+  proot shell in it — alive in the background or after an accidental
+  swipe-away. Reopening after a kill restores the tabs with their
+  scrollback ("— session restored, the shell restarted —"); leftover
+  headless shells are cleaned up on restart.
+- **Text selection**: drag to select now brings up an action row —
+  Copy, Paste, Select all (whole buffer, scrollback included), Clear.
+- **Concurrent sessions** made obvious: "+" is a proper "New" tab chip.
+- Toolbar buttons (copy / paste / resize / hide) are spaced out instead
+  of jammed together.
+- Default terminal font size **12** (editor **14**); installs still on
+  the old defaults migrate automatically, deliberate choices stay.
+
+### Container storage
+- `/storage/emulated/0` is **also bound inside the container** at its
+  normal path (what Termux users expect when they `cd` around).
+- `/shared` is now a **real symlink in the rootfs** — visible in the
+  in-app file browser (bind mounts alone are invisible there), created
+  at the container root and in the home the browser opens.
+
+### Editor
+- **Images and videos open in viewer tabs** in the editor area: zoom/pan
+  for images, play/seek for videos (`video_player` added — the first
+  build fetches a new native plugin). Files on FTP/SFTP are pulled
+  through the connection first.
+- **Tab strip auto-scrolls** so the last opened tab is always visible.
+- The **run/preview button** uses the accent blue instead of the black
+  fill.
+
+### Files & navigation
+- **Folder picker shows files** (dimmed, not selectable) so you can see
+  what is inside a folder before choosing it.
+- **File-type icons** throughout tree and browser: per-language coloured
+  code icons for dart/html/css/js/ts/py/rs/go/c…, plus video, music,
+  image, archive, PDF, font and git-file glyphs.
+- The sidebar's top icon rail (files / search / git / outline / recent /
+  more) **scrolls horizontally** instead of jamming together on narrow
+  screens.
+
+### Quality
+- `flutter analyze`: clean. Tests: **24/24 pass** (3 new:
+  media viewer mapping, dirty-baseline regression, font-size migration).

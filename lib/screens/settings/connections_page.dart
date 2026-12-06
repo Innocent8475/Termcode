@@ -129,6 +129,7 @@ class _ConnectionFormPageState extends State<ConnectionFormPage> {
   late RemoteKind _kind;
   bool _testing = false;
   bool _portTouched = false;
+  String _hostKey = '';
 
   @override
   void initState() {
@@ -143,6 +144,7 @@ class _ConnectionFormPageState extends State<ConnectionFormPage> {
     _key = TextEditingController(text: e?.privateKeyPem ?? '');
     _keyPass = TextEditingController(text: e?.keyPassphrase ?? '');
     _kind = e?.kind ?? RemoteKind.ftp;
+    _hostKey = e?.hostKey ?? '';
     _passive = e?.passive ?? true;
     _acceptBadCert = e?.acceptBadCertificate ?? false;
     _port.addListener(_onPortChanged);
@@ -184,6 +186,12 @@ class _ConnectionFormPageState extends State<ConnectionFormPage> {
       acceptBadCertificate: _acceptBadCert,
       privateKeyPem: _kind == RemoteKind.sftp ? _key.text.trim() : '',
       keyPassphrase: _kind == RemoteKind.sftp ? _keyPass.text : '',
+      // the pinned key only belongs to the same host and port
+      hostKey: (widget.existing != null &&
+              widget.existing!.host == host &&
+              widget.existing!.port == (int.tryParse(_port.text.trim()) ?? _kind.defaultPort))
+          ? _hostKey
+          : '',
     );
   }
 
@@ -204,6 +212,7 @@ class _ConnectionFormPageState extends State<ConnectionFormPage> {
           privateKeyPem: cn.privateKeyPem.isEmpty ? null : cn.privateKeyPem,
           keyPassphrase: cn.keyPassphrase.isEmpty ? null : cn.keyPassphrase,
           acceptAnyHostKey: cn.acceptBadCertificate,
+          hostKeyFingerprint: cn.hostKey.isEmpty ? null : cn.hostKey,
         ));
         try {
           final items = await svc.list(svc.rootPath);
@@ -321,6 +330,14 @@ class _ConnectionFormPageState extends State<ConnectionFormPage> {
                 hint: '-----BEGIN OPENSSH PRIVATE KEY-----',
                 minLines: 3),
             _field('Key passphrase', _keyPass, obscure: true),
+            if (_hostKey.isNotEmpty)
+              SRow(
+                icon: IconsaxPlusBroken.shield_tick,
+                title: 'Saved host key',
+                subtitle: _hostKey,
+                trailing: Text('Forget', style: AppText.label.copyWith(color: context.c.ink)),
+                onTap: () => setState(() => _hostKey = ''),
+              ),
           ],
           if (!sftp)
             SToggle(
@@ -331,7 +348,7 @@ class _ConnectionFormPageState extends State<ConnectionFormPage> {
             ),
           SToggle(
             icon: IconsaxPlusBroken.shield_slash,
-            title: sftp ? 'Accept any host key' : 'Accept self-signed certificate',
+            title: sftp ? 'Accept a changed host key' : 'Accept self-signed certificate',
             value: _acceptBadCert,
             onChanged: (v) => setState(() => _acceptBadCert = v),
           ),

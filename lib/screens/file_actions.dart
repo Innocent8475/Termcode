@@ -12,6 +12,7 @@ import '../widgets/app_button.dart';
 import '../widgets/app_switch.dart';
 import '../widgets/sheets.dart';
 import '../widgets/toast.dart';
+import '../terminal/ubuntu_service.dart';
 import 'storage_browser.dart';
 
 Future<void> openFolderFlow(BuildContext context) async {
@@ -20,6 +21,12 @@ Future<void> openFolderFlow(BuildContext context) async {
   if (r == null || r.paths.isEmpty || !context.mounted) return;
   await guard(context, () => app.openProject(r.service, r.paths.first));
 }
+
+/// The full file manager: browse and manage files on every storage (internal,
+/// FTP/SFTP, the Ubuntu container) — copy, cut and paste between them in any
+/// direction, rename, delete, new file / folder, symlink indicators.
+Future<void> openFileManager(BuildContext context) =>
+    pushPage(context, const StorageBrowserScreen(mode: BrowseMode.manager));
 
 Future<void> newFileFlow(BuildContext context, String dir) async {
   final app = AppScope.read(context);
@@ -129,7 +136,7 @@ Future<void> showEntryMenu(BuildContext context, FsEntry e) {
               icon: IconsaxPlusBroken.command_square,
               label: 'Open in Terminal',
               subtitle: 'Ubuntu shell in this folder, storage at /shared',
-              onTap: () => run(() => app.openTerminalIn(e.path))),
+              onTap: () => run(() => openTerminalFlow(context, cwd: e.path))),
         SheetItem(
             icon: IconsaxPlusBroken.folder_open,
             label: 'Open as project',
@@ -217,6 +224,11 @@ Future<void> showExplorerMenu(BuildContext context) {
               disabled: app.clip == null,
               onTap: () => run(() => pasteFlow(context, root))),
           SheetItem(
+              icon: IconsaxPlusBroken.folder_favorite,
+              label: 'File manager',
+              subtitle: 'Every storage: copy, cut, paste, rename, delete',
+              onTap: () => run(() => openFileManager(context))),
+          SheetItem(
               icon: IconsaxPlusBroken.refresh,
               label: 'Refresh',
               onTap: () => run(() => app.refresh())),
@@ -301,4 +313,48 @@ Future<void> closeTabFlow(BuildContext context, int index) async {
   }
   final i = app.tabs.indexOf(tab);
   if (i >= 0) app.closeTab(i);
+}
+
+/// Opens (or minimizes) the terminal — in the tab placement or the bottom
+/// drawer, whatever Settings → Terminal says. When Ubuntu is not installed
+/// yet it first explains what will happen and only downloads after the user
+/// agrees; the terminal stays unavailable until the setup finished.
+Future<void> openTerminalFlow(BuildContext context, {String? cwd}) async {
+  final app = AppScope.read(context);
+  final u = app.ubuntu;
+  if (cwd == null && app.termVisible) {
+    app.toggleTerminal(false); // minimize; the shells keep running
+    return;
+  }
+  if (!app.realStorage) {
+    showToast(context, 'The terminal runs on the Android build.');
+    return;
+  }
+  if (u.ready) {
+    if (cwd == null) {
+      app.toggleTerminal(true);
+    } else {
+      await app.openTerminalIn(cwd);
+    }
+    return;
+  }
+  if (u.state == UbuntuState.installing) {
+    app.toggleTerminal(true); // the terminal shows the progress
+    return;
+  }
+  if (!u.toolsPresent) {
+    showToast(context, 'proot is missing from this build. Rebuild the APK.');
+    return;
+  }
+  final ok = await confirmDialog(
+    context,
+    title: 'Set up Ubuntu?',
+    message: 'The terminal runs Ubuntu 22.04 on your phone. About 26 MB will be '
+        'downloaded, checked and unpacked now. This happens once; the terminal '
+        'opens as soon as it is done.',
+    confirmLabel: 'Download',
+  );
+  if (!ok || !context.mounted) return;
+  app.toggleTerminal(true);
+  await u.install();
 }

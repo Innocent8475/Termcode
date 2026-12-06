@@ -128,6 +128,11 @@ void _showMore(BuildContext context, VoidCallback onClose) {
                 showCommandPalette(context);
               })),
       SheetItem(
+          icon: IconsaxPlusBroken.folder_favorite,
+          label: 'File manager',
+          subtitle: 'All storages: copy, cut, paste, delete',
+          onTap: () => run(() => openFileManager(context))),
+      SheetItem(
           icon: IconsaxPlusBroken.folder_open,
           label: 'Open folder',
           onTap: () => run(() => openFolderFlow(context))),
@@ -312,8 +317,8 @@ class _TreeRow extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           SizedBox(
-              width: 26,
-              child: Center(child: FsIcon(isDir: entry.isDir, ext: extOf(entry.name)))),
+            width: 26,
+            child: Center(child: FsIcon(isDir: entry.isDir, ext: extOf(entry.name), symlink: entry.isSymlink))),
           const SizedBox(width: 14),
           Expanded(
             child: Text(entry.name,
@@ -391,8 +396,8 @@ class _Tools extends StatelessWidget {
         child: s.toolsOpen
             ? Column(children: [
                 item(IconsaxPlusBroken.command_square, 'Terminal', () {
-                  s.toggleTerminal(true);
                   onClose();
+                  openTerminalFlow(context);
                 }),
                 item(IconsaxPlusBroken.cloud_connection, 'Connections',
                     () => pushPage(context, const ConnectionsPage())),

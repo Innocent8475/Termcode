@@ -17,13 +17,184 @@ import 'connections_page.dart';
 import 'settings_widgets.dart';
 import 'themes_page.dart';
 
-class SettingsHome extends StatelessWidget {
+/// One searchable settings entry. [toggleKey] turns the result row into a
+/// live switch for that setting; otherwise the row opens [page].
+class _Entry {
+  const _Entry(this.icon, this.title, this.subtitle, this.page, {this.toggleKey, this.keywords = ''});
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final String page;
+  final String? toggleKey;
+  final String keywords;
+}
+
+const _entries = <_Entry>[
+  // appearance
+  _Entry(IconsaxPlusBroken.brush_2, 'Theme', 'Themes and colours', 'Appearance', keywords: 'dark light colour scheme'),
+  _Entry(IconsaxPlusBroken.sun_1, 'Follow system', 'Light/dark with the system', 'Appearance', toggleKey: 'followSystem', keywords: 'auto brightness dark light'),
+  // editor
+  _Entry(IconsaxPlusBroken.text_block, 'Code font', 'Bundled fonts', 'Editor', keywords: 'typeface mono'),
+  _Entry(IconsaxPlusBroken.text_italic, 'Font weight', 'Regular / Medium', 'Editor', keywords: 'bold'),
+  _Entry(IconsaxPlusBroken.text, 'Editor font size', 'Editor text size', 'Editor', keywords: 'zoom text'),
+  _Entry(IconsaxPlusBroken.textalign_justifyleft, 'Line height', 'Editor line spacing', 'Editor', keywords: 'spacing'),
+  _Entry(IconsaxPlusBroken.arrow_right_3, 'Tab size', 'Spaces per tab', 'Editor', keywords: 'indent'),
+  _Entry(IconsaxPlusBroken.textalign_left, 'Word wrap', 'Wrap long lines', 'Editor', toggleKey: 'wordWrap'),
+  _Entry(IconsaxPlusBroken.hashtag, 'Line numbers', 'Show line numbers', 'Editor', toggleKey: 'lineNumbers'),
+  _Entry(IconsaxPlusBroken.arrow_swap, 'Code folding', 'Fold blocks from the gutter', 'Editor', toggleKey: 'folding'),
+  _Entry(IconsaxPlusBroken.minus, 'Highlight current line', 'Editor', 'Editor', toggleKey: 'highlightLine'),
+  _Entry(IconsaxPlusBroken.flash, 'Autocomplete', 'Keyword suggestions while typing', 'Editor', toggleKey: 'autocomplete'),
+  _Entry(IconsaxPlusBroken.code_circle, 'Auto-close brackets', 'Brackets and quotes', 'Editor', toggleKey: 'autoClose'),
+  _Entry(IconsaxPlusBroken.keyboard, 'Key bar', 'Actions and symbols under the editor', 'Editor', toggleKey: 'keyRow'),
+  _Entry(IconsaxPlusBroken.close_square, 'Ask before closing', 'Unsaved files', 'Editor', toggleKey: 'confirmClose'),
+  _Entry(IconsaxPlusBroken.global, 'Live preview', 'Reload the preview while typing', 'Editor', toggleKey: 'previewLive'),
+  _Entry(IconsaxPlusBroken.save_2, 'Auto save', 'Save after typing', 'Editor', toggleKey: 'autoSave'),
+  _Entry(IconsaxPlusBroken.eraser, 'Trim trailing whitespace', 'On save', 'Editor', toggleKey: 'trimTrailing'),
+  _Entry(IconsaxPlusBroken.document_text, 'Final newline', 'On save', 'Editor', toggleKey: 'finalNewline'),
+  // files
+  _Entry(IconsaxPlusBroken.eye, 'Show hidden files', 'Dot files', 'Files & explorer', toggleKey: 'showHidden'),
+  _Entry(IconsaxPlusBroken.sort, 'Sort by', 'Name, modified, size, type', 'Files & explorer', keywords: 'order'),
+  _Entry(IconsaxPlusBroken.trash, 'Confirm before delete', 'Ask before removing files', 'Files & explorer', toggleKey: 'confirmDelete'),
+  _Entry(IconsaxPlusBroken.clock, 'Restore last session', 'Reopen folder and tabs', 'Files & explorer', toggleKey: 'restoreSession'),
+  _Entry(IconsaxPlusBroken.folder_favorite, 'File manager', 'All storages, copy/cut/paste', 'Files & explorer', keywords: 'browser ftp sftp ubuntu storage'),
+  // terminal
+  _Entry(IconsaxPlusBroken.element, 'Open terminal as', 'Tab or bottom drawer', 'Terminal', keywords: 'placement view split'),
+  _Entry(IconsaxPlusBroken.text_block, 'Terminal font', 'Bundled fonts', 'Terminal', keywords: 'mono typeface'),
+  _Entry(IconsaxPlusBroken.text, 'Terminal font size', 'Terminal text size', 'Terminal', keywords: 'zoom text'),
+  _Entry(IconsaxPlusBroken.textalign_left, 'Long lines', 'Word wrap in the terminal', 'Terminal', keywords: 'wrap'),
+  _Entry(IconsaxPlusBroken.layer, 'Scrollback lines', 'Terminal history', 'Terminal', keywords: 'history buffer'),
+  _Entry(IconsaxPlusBroken.keyboard, 'Extra keys row', 'Esc Tab Ctrl arrows', 'Terminal', toggleKey: 'termExtraKeys'),
+  _Entry(IconsaxPlusBroken.cpu, 'Ubuntu (proot)', 'Install, remove, status', 'Terminal', keywords: 'container rootfs apt reinstall'),
+  // git
+  _Entry(IconsaxPlusBroken.user, 'Commit name', 'Git identity', 'Git', keywords: 'author'),
+  _Entry(IconsaxPlusBroken.sms, 'Commit email', 'Git identity', 'Git', keywords: 'author'),
+  _Entry(IconsaxPlusBroken.user_edit, 'Remote username', 'Git remote login', 'Git', keywords: 'login token'),
+  _Entry(IconsaxPlusBroken.lock, 'Remote password / token', 'Git remote login', 'Git', keywords: 'login'),
+  _Entry(IconsaxPlusBroken.key_square, 'SSH private key', 'For git@ remotes', 'Git', keywords: 'pem openssh'),
+  // storage
+  _Entry(IconsaxPlusBroken.cloud_connection, 'FTP, FTPS, SFTP', 'Connections', 'Storage & connections', keywords: 'server login host'),
+  // about
+  _Entry(IconsaxPlusBroken.info_circle, 'Version, config files', 'About', 'About', keywords: 'about reset reload'),
+];
+
+class SettingsHome extends StatefulWidget {
   const SettingsHome({super.key});
+  @override
+  State<SettingsHome> createState() => _SettingsHomeState();
+}
+
+class _SettingsHomeState extends State<SettingsHome> {
+  final _ctl = TextEditingController();
+  String _q = '';
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  void _openPage(String page) {
+    pushPage(context, switch (page) {
+      'Appearance' => const ThemesPage(),
+      'Editor' => const EditorSettingsPage(),
+      'Files & explorer' => const FilesSettingsPage(),
+      'Terminal' => const TerminalSettingsPage(),
+      'Git' => const GitSettingsPage(),
+      'Storage & connections' => const ConnectionsPage(),
+      'About' => const AboutPage(),
+      _ => const SettingsHome(),
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
+    final c = context.c;
+
+    // ---- search results: live switches and links to the real pages ----
+    final q = _q.trim().toLowerCase();
+    if (q.isNotEmpty) {
+      final hits = _entries
+          .where((e) =>
+              e.title.toLowerCase().contains(q) ||
+              (e.subtitle?.toLowerCase().contains(q) ?? false) ||
+              e.keywords.toLowerCase().contains(q) ||
+              e.page.toLowerCase().contains(q))
+          .toList();
+      return SettingsScaffold(title: 'Settings', children: [
+        if (hits.isEmpty)
+          Padding(
+            padding: const EdgeInsets.all(24),
+            child: Center(child: Text('No settings match "$_q"', style: AppText.small.copyWith(color: c.muted))),
+          )
+        else
+          SGroup(label: '${hits.length} result${hits.length == 1 ? '' : 's'}', rows: [
+            for (final e in hits)
+              if (e.toggleKey != null)
+                SToggle(
+                  icon: e.icon,
+                  title: e.title,
+                  subtitle: '${e.subtitle ?? ''} · ${e.page}'.trim(),
+                  value: s.settings.b(e.toggleKey!),
+                  onChanged: (v) => s.setSetting(e.toggleKey!, v),
+                )
+              else
+                SNav(
+                  icon: e.icon,
+                  title: e.title,
+                  subtitle: e.subtitle != null ? '${e.subtitle} · ${e.page}' : e.page,
+                  onTap: () => _openPage(e.page),
+                ),
+          ]),
+      ]);
+    }
+
+    // ---- default: search bar + the page index ----
     return SettingsScaffold(title: 'Settings', children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+        child: Container(
+          height: 46,
+          padding: const EdgeInsets.only(left: 16, right: 8),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: context.rad('input'),
+            border: Border.all(color: c.border, width: 0.6),
+          ),
+          child: Row(children: [
+            Icon(IconsaxPlusBroken.search_normal_1, size: 21, color: c.muted),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: _ctl,
+                cursorColor: c.ink,
+                style: AppText.input.copyWith(color: c.ink),
+                textInputAction: TextInputAction.search,
+                onChanged: (v) => setState(() => _q = v),
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  hintText: 'Search settings',
+                  hintStyle: AppText.input.copyWith(color: c.hint),
+                ),
+              ),
+            ),
+            if (_q.isNotEmpty)
+              Pressable(
+                scale: 0.9,
+                semanticLabel: 'Clear',
+                onTap: () {
+                  _ctl.clear();
+                  setState(() => _q = '');
+                },
+                builder: (_, _) => Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Icon(IconsaxPlusBroken.close_circle, size: 20, color: c.muted),
+                ),
+              ),
+          ]),
+        ),
+      ),
       SGroup(rows: [
         SNav(
             icon: IconsaxPlusBroken.brush_2,
@@ -273,8 +444,9 @@ class TerminalSettingsPage extends StatelessWidget {
           label: 'Ubuntu (proot)',
           footer: 'The terminal runs bash inside an Ubuntu 22.04 container '
               '(downloaded once, ~26 MB) in the app\'s private storage. '
-              'Android storage is mounted at /shared; the Ubuntu home is in '
-              'the file browser under Open from → Ubuntu.',
+              'Your phone storage is linked in at ~/storage (Termux-style, '
+              'also /sdcard); the Ubuntu home is in the file manager under '
+              'Files → Ubuntu.',
           rows: [
             SInfo(
               icon: IconsaxPlusBroken.cpu,
@@ -326,6 +498,16 @@ class TerminalSettingsPage extends StatelessWidget {
           ],
         ),
       ),
+      SGroup(label: 'Placement', rows: [
+        SChoice(
+          icon: IconsaxPlusBroken.element,
+          title: 'Open terminal as',
+          subtitle: 'A tab in the editor area, like open files, or the bottom drawer',
+          options: const [('tab', 'Tab'), ('drawer', 'Bottom drawer')],
+          selected: st.s('termPlacement'),
+          onChanged: (v) => s.setTerminalPlacement(v),
+        ),
+      ]),
       SGroup(label: 'Display', rows: [
         SNav(
           icon: IconsaxPlusBroken.text_block,
@@ -545,7 +727,7 @@ class AboutPage extends StatelessWidget {
     final c = context.c;
     return SettingsScaffold(title: 'About', children: [
       SGroup(rows: [
-        const SInfo(icon: IconsaxPlusBroken.info_circle, title: 'Version', value: '0.4.0'),
+        const SInfo(icon: IconsaxPlusBroken.info_circle, title: 'Version', value: '0.5.0'),
         SInfo(icon: IconsaxPlusBroken.text, title: 'UI font', value: s.config.uiFont),
         SInfo(icon: IconsaxPlusBroken.code_1, title: 'Code font', value: s.config.monoFont),
         SInfo(
