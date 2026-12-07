@@ -21,12 +21,17 @@ class AppSwitch extends StatelessWidget {
           onChanged: onChanged,
           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           thumbColor: WidgetStateProperty.resolveWith(
-              (s) => s.contains(WidgetState.selected) ? c.btnFg : c.muted),
+            (s) => s.contains(WidgetState.selected) ? c.btnFg : c.muted,
+          ),
           trackColor: WidgetStateProperty.resolveWith(
-              (s) => s.contains(WidgetState.selected) ? c.btnBg : c.chipActive),
+            (s) => s.contains(WidgetState.selected) ? c.btnBg : c.chipActive,
+          ),
           // Off state keeps a visible outline so the switch reads as a control.
           trackOutlineColor: WidgetStateProperty.resolveWith(
-              (s) => s.contains(WidgetState.selected) ? Colors.transparent : c.border),
+            (s) => s.contains(WidgetState.selected)
+                ? Colors.transparent
+                : c.border,
+          ),
           trackOutlineWidth: const WidgetStatePropertyAll(1.4),
         ),
       ),

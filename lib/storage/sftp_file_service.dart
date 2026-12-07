@@ -46,7 +46,11 @@ class SshConnection {
   Future<SSHClient> connect() async {
     final existing = _client;
     if (existing != null && !existing.isClosed) return existing;
-    final socket = await SSHSocket.connect(host, port, timeout: const Duration(seconds: 15));
+    final socket = await SSHSocket.connect(
+      host,
+      port,
+      timeout: const Duration(seconds: 15),
+    );
     List<SSHKeyPair>? identities;
     if (privateKeyPem != null && privateKeyPem!.contains('PRIVATE KEY')) {
       try {
@@ -59,7 +63,9 @@ class SshConnection {
       socket,
       username: user,
       identities: identities,
-      onPasswordRequest: (identities == null && password.isEmpty) ? null : () => password,
+      onPasswordRequest: (identities == null && password.isEmpty)
+          ? null
+          : () => password,
       onVerifyHostKey: _verify,
       keepAliveInterval: const Duration(seconds: 15),
       handshakeTimeout: const Duration(seconds: 15),
@@ -73,7 +79,9 @@ class SshConnection {
     } catch (e) {
       client.close();
       if (_keyMismatch) {
-        throw FsException('The host key of $host changed. If the server was reinstalled, open the connection and tap Forget host key.');
+        throw FsException(
+          'The host key of $host changed. If the server was reinstalled, open the connection and tap Forget host key.',
+        );
       }
       throw FsException('SSH login failed: ${_clean(e)}');
     }
@@ -171,8 +179,10 @@ class SftpFileService implements FileService {
       throw FsException('SSH problem: ${SshConnection._clean(e)}');
     } on SocketException catch (e) {
       connection.close();
-      throw FsException('Cannot reach ${connection.host}:${connection.port}: '
-          '${e.osError?.message ?? e.message}');
+      throw FsException(
+        'Cannot reach ${connection.host}:${connection.port}: '
+        '${e.osError?.message ?? e.message}',
+      );
     } on TimeoutException {
       connection.close();
       throw FsException('The server did not answer in time.');
@@ -199,56 +209,58 @@ class SftpFileService implements FileService {
 
   @override
   Future<List<FsEntry>> list(String path) => _run((s) async {
-        final names = await s.listdir(path);
-        final base = path.endsWith('/') ? path : '$path/';
-        final out = <FsEntry>[];
-        for (final n in names) {
-          if (n.filename == '.' || n.filename == '..') continue;
-          final isDir = n.attr.isDirectory || n.longname.startsWith('d');
-          out.add(FsEntry(
-            path: '$base${n.filename}',
-            name: n.filename,
-            isDir: isDir,
-            size: n.attr.size,
-            isSymlink: n.longname.startsWith('l'),
-            modified: n.attr.modifyTime == null
-                ? null
-                : DateTime.fromMillisecondsSinceEpoch(n.attr.modifyTime! * 1000),
-          ));
-        }
-        out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-        return out;
-      });
+    final names = await s.listdir(path);
+    final base = path.endsWith('/') ? path : '$path/';
+    final out = <FsEntry>[];
+    for (final n in names) {
+      if (n.filename == '.' || n.filename == '..') continue;
+      final isDir = n.attr.isDirectory || n.longname.startsWith('d');
+      out.add(
+        FsEntry(
+          path: '$base${n.filename}',
+          name: n.filename,
+          isDir: isDir,
+          size: n.attr.size,
+          isSymlink: n.longname.startsWith('l'),
+          modified: n.attr.modifyTime == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(n.attr.modifyTime! * 1000),
+        ),
+      );
+    }
+    out.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return out;
+  });
 
   @override
   Future<FsEntry?> stat(String path) => _run((s) async {
-        try {
-          final a = await s.stat(path);
-          return FsEntry(
-            path: path,
-            name: path.split('/').last,
-            isDir: a.isDirectory,
-            size: a.size,
-            modified: a.modifyTime == null
-                ? null
-                : DateTime.fromMillisecondsSinceEpoch(a.modifyTime! * 1000),
-          );
-        } on SftpStatusError catch (e) {
-          if (e.code == SftpStatusCode.noSuchFile) return null;
-          rethrow;
-        }
-      });
+    try {
+      final a = await s.stat(path);
+      return FsEntry(
+        path: path,
+        name: path.split('/').last,
+        isDir: a.isDirectory,
+        size: a.size,
+        modified: a.modifyTime == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(a.modifyTime! * 1000),
+      );
+    } on SftpStatusError catch (e) {
+      if (e.code == SftpStatusCode.noSuchFile) return null;
+      rethrow;
+    }
+  });
 
   @override
   Future<Uint8List> readBytes(String path) => _run((s) async {
-        final f = await s.open(path, mode: SftpFileOpenMode.read);
-        try {
-          final data = await f.readBytes();
-          return Uint8List.fromList(data);
-        } finally {
-          await f.close();
-        }
-      });
+    final f = await s.open(path, mode: SftpFileOpenMode.read);
+    try {
+      final data = await f.readBytes();
+      return Uint8List.fromList(data);
+    } finally {
+      await f.close();
+    }
+  });
 
   @override
   Future<String> readText(String path) async {
@@ -262,62 +274,66 @@ class SftpFileService implements FileService {
 
   @override
   Future<void> writeBytes(String path, List<int> bytes) => _run((s) async {
-        final f = await s.open(path,
-            mode: SftpFileOpenMode.write |
-                SftpFileOpenMode.create |
-                SftpFileOpenMode.truncate);
-        try {
-          await f.writeBytes(Uint8List.fromList(bytes));
-        } finally {
-          await f.close();
-        }
-      });
+    final f = await s.open(
+      path,
+      mode:
+          SftpFileOpenMode.write |
+          SftpFileOpenMode.create |
+          SftpFileOpenMode.truncate,
+    );
+    try {
+      await f.writeBytes(Uint8List.fromList(bytes));
+    } finally {
+      await f.close();
+    }
+  });
 
   @override
-  Future<void> writeText(String path, String text) => writeBytes(path, utf8.encode(text));
+  Future<void> writeText(String path, String text) =>
+      writeBytes(path, utf8.encode(text));
 
   @override
   Future<void> createFile(String path) => writeBytes(path, const []);
 
   @override
   Future<void> createDir(String path) => _run((s) async {
-        final parts = path.split('/').where((p) => p.isNotEmpty).toList();
-        var cur = '';
-        for (final p in parts) {
-          cur = '$cur/$p';
-          try {
-            await s.stat(cur);
-          } on SftpStatusError catch (e) {
-            if (e.code == SftpStatusCode.noSuchFile) {
-              await s.mkdir(cur);
-            } else {
-              rethrow;
-            }
-          }
+    final parts = path.split('/').where((p) => p.isNotEmpty).toList();
+    var cur = '';
+    for (final p in parts) {
+      cur = '$cur/$p';
+      try {
+        await s.stat(cur);
+      } on SftpStatusError catch (e) {
+        if (e.code == SftpStatusCode.noSuchFile) {
+          await s.mkdir(cur);
+        } else {
+          rethrow;
         }
-      });
+      }
+    }
+  });
 
   @override
   Future<void> rename(String from, String to) => _run((s) async {
-        await s.rename(from, to);
-      });
+    await s.rename(from, to);
+  });
 
   @override
   Future<void> move(String from, String to) => rename(from, to);
 
   @override
   Future<void> delete(String path) => _run((s) async {
-        final st = await stat(path);
-        if (st == null) return;
-        if (st.isDir) {
-          for (final child in await list(path)) {
-            await delete(child.path);
-          }
-          await s.rmdir(path);
-        } else {
-          await s.remove(path);
-        }
-      });
+    final st = await stat(path);
+    if (st == null) return;
+    if (st.isDir) {
+      for (final child in await list(path)) {
+        await delete(child.path);
+      }
+      await s.rmdir(path);
+    } else {
+      await s.remove(path);
+    }
+  });
 
   @override
   Future<void> copy(String from, String to) async {
@@ -326,7 +342,10 @@ class SftpFileService implements FileService {
     if (st.isDir) {
       await createDir(to);
       for (final child in await list(from)) {
-        await copy(child.path, to.endsWith('/') ? '$to${child.name}' : '$to/${child.name}');
+        await copy(
+          child.path,
+          to.endsWith('/') ? '$to${child.name}' : '$to/${child.name}',
+        );
       }
     } else {
       await writeBytes(to, await readBytes(from));

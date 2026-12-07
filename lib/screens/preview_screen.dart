@@ -50,44 +50,47 @@ class _PreviewScreenState extends State<PreviewScreen> {
       controller
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setBackgroundColor(colors.bg)
-        ..setNavigationDelegate(NavigationDelegate(
-          onPageStarted: (u) {
-            if (mounted) {
-              setState(() {
-                _loading = true;
-                _error = null;
-              });
-            }
-          },
-          onPageFinished: (u) async {
-            if (!mounted) return;
-            setState(() {
-              _loading = false;
-              _url = u;
-            });
-            try {
-              final fwd = await controller.canGoForward();
-              final eruda = await controller.runJavaScriptReturningResult(
-                  "sessionStorage.getItem('__eruda')==='1' ? 1 : 0");
+        ..setNavigationDelegate(
+          NavigationDelegate(
+            onPageStarted: (u) {
               if (mounted) {
                 setState(() {
-                  _canForward = fwd;
-                  _eruda = eruda.toString().contains('1');
+                  _loading = true;
+                  _error = null;
                 });
               }
-            } catch (_) {}
-          },
-          onWebResourceError: (e) {
-            // Sub-resource failures (missing favicon, blocked ad requests,
-            // cancelled images…) are not page errors — a real browser shows
-            // the page anyway. Only main-frame failures get the error page.
-            if (!mounted || e.isForMainFrame != true) return;
-            setState(() {
-              _loading = false;
-              _error = e.description;
-            });
-          },
-        ));
+            },
+            onPageFinished: (u) async {
+              if (!mounted) return;
+              setState(() {
+                _loading = false;
+                _url = u;
+              });
+              try {
+                final fwd = await controller.canGoForward();
+                final eruda = await controller.runJavaScriptReturningResult(
+                  "sessionStorage.getItem('__eruda')==='1' ? 1 : 0",
+                );
+                if (mounted) {
+                  setState(() {
+                    _canForward = fwd;
+                    _eruda = eruda.toString().contains('1');
+                  });
+                }
+              } catch (_) {}
+            },
+            onWebResourceError: (e) {
+              // Sub-resource failures (missing favicon, blocked ad requests,
+              // cancelled images…) are not page errors — a real browser shows
+              // the page anyway. Only main-frame failures get the error page.
+              if (!mounted || e.isForMainFrame != true) return;
+              setState(() {
+                _loading = false;
+                _error = e.description;
+              });
+            },
+          ),
+        );
       await controller.loadRequest(Uri.parse(url));
       if (mounted) {
         setState(() {
@@ -107,9 +110,11 @@ class _PreviewScreenState extends State<PreviewScreen> {
     if (w == null) return;
     setState(() => _eruda = !_eruda);
     try {
-      await w.runJavaScript(_eruda
-          ? "sessionStorage.setItem('__eruda','1')"
-          : "sessionStorage.removeItem('__eruda')");
+      await w.runJavaScript(
+        _eruda
+            ? "sessionStorage.setItem('__eruda','1')"
+            : "sessionStorage.removeItem('__eruda')",
+      );
       await w.reload();
     } catch (_) {}
   }
@@ -117,63 +122,84 @@ class _PreviewScreenState extends State<PreviewScreen> {
   Future<void> _openExternal() async {
     final u = _url;
     if (u == null) return;
-    final ok = await launchUrl(Uri.parse(u), mode: LaunchMode.externalApplication);
-    if (ok != true && mounted) showToast(context, 'No browser app found for this link.');
+    final ok = await launchUrl(
+      Uri.parse(u),
+      mode: LaunchMode.externalApplication,
+    );
+    if (ok != true && mounted)
+      showToast(context, 'No browser app found for this link.');
   }
 
   void _more() {
-    showAppSheet<void>(context, builder: (ctx) {
-      void run(VoidCallback fn) {
-        Navigator.pop(ctx);
-        fn();
-      }
+    showAppSheet<void>(
+      context,
+      builder: (ctx) {
+        void run(VoidCallback fn) {
+          Navigator.pop(ctx);
+          fn();
+        }
 
-      return SheetList(children: [
-        const SheetLabel('Preview'),
-        SheetItem(
-          icon: IconsaxPlusBroken.mobile,
-          label: 'Phone layout',
-          onTap: () => run(() => setState(() => _width = 0)),
-          trailing: _width == 0
-              ? Icon(IconsaxPlusBroken.tick_circle, size: 22, color: context.c.ink)
-              : null,
-        ),
-        SheetItem(
-          icon: IconsaxPlusBroken.monitor,
-          label: 'Desktop layout',
-          subtitle: 'Renders pages at desktop width',
-          onTap: () => run(() => setState(() => _width = 768)),
-          trailing: _width != 0
-              ? Icon(IconsaxPlusBroken.tick_circle, size: 22, color: context.c.ink)
-              : null,
-        ),
-        SheetItem(
-          icon: IconsaxPlusBroken.command_square,
-          label: 'Console (eruda)',
-          subtitle: 'Full web console: log, network, elements',
-          onTap: () => run(_toggleEruda),
-          trailing: _eruda
-              ? Icon(IconsaxPlusBroken.tick_circle, size: 22, color: context.c.ink)
-              : null,
-        ),
-        SheetItem(
-          icon: IconsaxPlusBroken.arrow_right_3,
-          label: 'Forward',
-          disabled: !_canForward,
-          onTap: () => run(() => _web?.goForward()),
-        ),
-        SheetItem(
-          icon: IconsaxPlusBroken.external_drive,
-          label: 'Open in browser',
-          onTap: () => run(_openExternal),
-        ),
-        SheetItem(
-          icon: IconsaxPlusBroken.refresh,
-          label: 'Reload',
-          onTap: () => run(() => _web?.reload()),
-        ),
-      ]);
-    });
+        return SheetList(
+          children: [
+            const SheetLabel('Preview'),
+            SheetItem(
+              icon: IconsaxPlusBroken.mobile,
+              label: 'Phone layout',
+              onTap: () => run(() => setState(() => _width = 0)),
+              trailing: _width == 0
+                  ? Icon(
+                      IconsaxPlusBroken.tick_circle,
+                      size: 22,
+                      color: context.c.ink,
+                    )
+                  : null,
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.monitor,
+              label: 'Desktop layout',
+              subtitle: 'Renders pages at desktop width',
+              onTap: () => run(() => setState(() => _width = 768)),
+              trailing: _width != 0
+                  ? Icon(
+                      IconsaxPlusBroken.tick_circle,
+                      size: 22,
+                      color: context.c.ink,
+                    )
+                  : null,
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.command_square,
+              label: 'Console (eruda)',
+              subtitle: 'Full web console: log, network, elements',
+              onTap: () => run(_toggleEruda),
+              trailing: _eruda
+                  ? Icon(
+                      IconsaxPlusBroken.tick_circle,
+                      size: 22,
+                      color: context.c.ink,
+                    )
+                  : null,
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.arrow_right_3,
+              label: 'Forward',
+              disabled: !_canForward,
+              onTap: () => run(() => _web?.goForward()),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.external_drive,
+              label: 'Open in browser',
+              onTap: () => run(_openExternal),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.refresh,
+              label: 'Reload',
+              onTap: () => run(() => _web?.reload()),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   @override
@@ -194,67 +220,86 @@ class _PreviewScreenState extends State<PreviewScreen> {
       },
       child: Scaffold(
         backgroundColor: c.bg,
-        body: Column(children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(g - 4, m.padding.top + 8, g - 4, 8),
-            child: Row(children: [
-              RoundButton(
-                  icon: IconsaxPlusBroken.arrow_left_1,
-                  onTap: () => Navigator.pop(context),
-                  semanticLabel: 'Close preview'),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Pressable(
-                  scale: 0.99,
-                  onTap: _more,
-                  builder: (_, _) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(baseName(widget.path),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.headerTitle.copyWith(color: c.ink)),
-                      Text(_url ?? 'Starting server...',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.caption.copyWith(color: c.muted)),
-                    ],
+        body: Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(g - 4, m.padding.top + 8, g - 4, 8),
+              child: Row(
+                children: [
+                  RoundButton(
+                    icon: IconsaxPlusBroken.arrow_left_1,
+                    onTap: () => Navigator.pop(context),
+                    semanticLabel: 'Close preview',
                   ),
-                ),
-              ),
-              RoundButton(
-                  icon: IconsaxPlusBroken.refresh,
-                  onTap: () => _web?.reload(),
-                  semanticLabel: 'Reload'),
-              const SizedBox(width: 6),
-              RoundButton(
-                  icon: IconsaxPlusBroken.more,
-                  selected: _width != 0 || _eruda,
-                  onTap: _more,
-                  semanticLabel: 'More options'),
-            ]),
-          ),
-          if (_loading && _error == null)
-            LinearProgressIndicator(minHeight: 2, color: c.ink, backgroundColor: c.divider),
-          Expanded(
-            child: _error != null
-                ? _errorPage(c)
-                : _web == null
-                    ? const SizedBox.shrink()
-                    : Center(
-                        child: Container(
-                          width: _width == 0 ? double.infinity : _width.toDouble(),
-                          decoration: BoxDecoration(
-                            border: _width == 0
-                                ? null
-                                : Border.symmetric(vertical: BorderSide(color: c.border)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Pressable(
+                      scale: 0.99,
+                      onTap: _more,
+                      builder: (_, _) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            baseName(widget.path),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.headerTitle.copyWith(color: c.ink),
                           ),
-                          child: WebViewWidget(controller: _web!),
-                        ),
+                          Text(
+                            _url ?? 'Starting server...',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.caption.copyWith(color: c.muted),
+                          ),
+                        ],
                       ),
-          ),
-          SizedBox(height: m.padding.bottom),
-        ]),
+                    ),
+                  ),
+                  RoundButton(
+                    icon: IconsaxPlusBroken.refresh,
+                    onTap: () => _web?.reload(),
+                    semanticLabel: 'Reload',
+                  ),
+                  const SizedBox(width: 6),
+                  RoundButton(
+                    icon: IconsaxPlusBroken.more,
+                    selected: _width != 0 || _eruda,
+                    onTap: _more,
+                    semanticLabel: 'More options',
+                  ),
+                ],
+              ),
+            ),
+            if (_loading && _error == null)
+              LinearProgressIndicator(
+                minHeight: 2,
+                color: c.ink,
+                backgroundColor: c.divider,
+              ),
+            Expanded(
+              child: _error != null
+                  ? _errorPage(c)
+                  : _web == null
+                  ? const SizedBox.shrink()
+                  : Center(
+                      child: Container(
+                        width: _width == 0
+                            ? double.infinity
+                            : _width.toDouble(),
+                        decoration: BoxDecoration(
+                          border: _width == 0
+                              ? null
+                              : Border.symmetric(
+                                  vertical: BorderSide(color: c.border),
+                                ),
+                        ),
+                        child: WebViewWidget(controller: _web!),
+                      ),
+                    ),
+            ),
+            SizedBox(height: m.padding.bottom),
+          ],
+        ),
       ),
     );
   }
@@ -265,22 +310,31 @@ class _PreviewScreenState extends State<PreviewScreen> {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(color: c.neutral, borderRadius: context.rad('card')),
-            child: Icon(IconsaxPlusBroken.warning_2, size: 34, color: c.ink),
-          ),
-          const SizedBox(height: 18),
-          Text('This page did not load',
-              style: AppText.pageTitle.copyWith(color: c.ink)),
-          const SizedBox(height: 6),
-          Text('The page could not be displayed.',
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: c.neutral,
+                borderRadius: context.rad('card'),
+              ),
+              child: Icon(IconsaxPlusBroken.warning_2, size: 34, color: c.ink),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'This page did not load',
+              style: AppText.pageTitle.copyWith(color: c.ink),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'The page could not be displayed.',
               textAlign: TextAlign.center,
-              style: AppText.small.copyWith(color: c.muted)),
-          const SizedBox(height: 20),
-          AppButton(
+              style: AppText.small.copyWith(color: c.muted),
+            ),
+            const SizedBox(height: 20),
+            AppButton(
               label: 'Retry',
               icon: IconsaxPlusBroken.refresh,
               onTap: () {
@@ -289,14 +343,18 @@ class _PreviewScreenState extends State<PreviewScreen> {
                   _loading = true;
                 });
                 _web?.reload();
-              }),
-          const SizedBox(height: 14),
-          Text(_error ?? '',
+              },
+            ),
+            const SizedBox(height: 14),
+            Text(
+              _error ?? '',
               maxLines: 4,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: AppText.caption.copyWith(color: c.hint)),
-        ]),
+              style: AppText.caption.copyWith(color: c.hint),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -309,5 +367,6 @@ void openPreview(BuildContext context, String path) {
     showToast(context, 'Open a folder first');
     return;
   }
-  Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PreviewScreen(path: path)));
+  Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => PreviewScreen(path: path)));
 }

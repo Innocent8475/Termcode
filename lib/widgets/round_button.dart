@@ -70,7 +70,11 @@ class RoundButton extends StatelessWidget {
           duration: context.cfg.motion('fast'),
           width: s,
           height: s,
-          decoration: BoxDecoration(color: fill, borderRadius: radius, border: border),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: radius,
+            border: border,
+          ),
           alignment: Alignment.center,
           child: IconTheme(
             data: IconThemeData(color: fg, size: iconSize),

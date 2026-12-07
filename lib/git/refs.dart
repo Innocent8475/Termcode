@@ -35,7 +35,8 @@ class GitRefs {
       for (final line in p.readAsAsStrings()) {
         if (line.startsWith('#') || line.startsWith('^')) continue;
         final i = line.indexOf(' ');
-        if (i > 0 && line.substring(i + 1).trim() == ref) return line.substring(0, i);
+        if (i > 0 && line.substring(i + 1).trim() == ref)
+          return line.substring(0, i);
       }
     }
     return null;
@@ -59,7 +60,9 @@ class GitRefs {
     if (dir.existsSync()) {
       for (final e in _walk(dir)) {
         if (e is! File) continue;
-        final name = e.path.substring(dir.path.length + 1).replaceAll('\\', '/');
+        final name = e.path
+            .substring(dir.path.length + 1)
+            .replaceAll('\\', '/');
         final sha = e.readAsStringSync().trim();
         if (sha.isNotEmpty) out[name] = sha;
       }
@@ -84,7 +87,8 @@ class GitRefs {
       }
     }
     _packedRefs().forEach((ref, _) {
-      if (ref.startsWith('refs/tags/')) out.add(ref.substring('refs/tags/'.length));
+      if (ref.startsWith('refs/tags/'))
+        out.add(ref.substring('refs/tags/'.length));
     });
     return out;
   }

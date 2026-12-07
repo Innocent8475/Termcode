@@ -86,13 +86,158 @@ int _decode(_Bits b, _Huff h) {
   return -1;
 }
 
-const _lenBase = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
-const _lenExtra = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
-const _distBase = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
-const _distExtra = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
-const _clOrder = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+const _lenBase = [
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  13,
+  15,
+  17,
+  19,
+  23,
+  27,
+  31,
+  35,
+  43,
+  51,
+  59,
+  67,
+  83,
+  99,
+  115,
+  131,
+  163,
+  195,
+  227,
+  258,
+];
+const _lenExtra = [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1,
+  1,
+  1,
+  1,
+  2,
+  2,
+  2,
+  2,
+  3,
+  3,
+  3,
+  3,
+  4,
+  4,
+  4,
+  4,
+  5,
+  5,
+  5,
+  5,
+  0,
+];
+const _distBase = [
+  1,
+  2,
+  3,
+  4,
+  5,
+  7,
+  9,
+  13,
+  17,
+  25,
+  33,
+  49,
+  65,
+  97,
+  129,
+  193,
+  257,
+  385,
+  513,
+  769,
+  1025,
+  1537,
+  2049,
+  3073,
+  4097,
+  6145,
+  8193,
+  12289,
+  16385,
+  24577,
+];
+const _distExtra = [
+  0,
+  0,
+  0,
+  0,
+  1,
+  1,
+  2,
+  2,
+  3,
+  3,
+  4,
+  4,
+  5,
+  5,
+  6,
+  6,
+  7,
+  7,
+  8,
+  8,
+  9,
+  9,
+  10,
+  10,
+  11,
+  11,
+  12,
+  12,
+  13,
+  13,
+];
+const _clOrder = [
+  16,
+  17,
+  18,
+  0,
+  8,
+  7,
+  9,
+  6,
+  10,
+  5,
+  11,
+  4,
+  12,
+  3,
+  13,
+  2,
+  14,
+  1,
+  15,
+];
 
-final _fixedLitLens = List<int>.generate(288, (i) => i < 144 ? 8 : (i < 256 ? 9 : (i < 280 ? 7 : 8)));
+final _fixedLitLens = List<int>.generate(
+  288,
+  (i) => i < 144 ? 8 : (i < 256 ? 9 : (i < 280 ? 7 : 8)),
+);
 final _fixedDistLens = List<int>.filled(30, 5);
 final _fixedLitTable = _Huff();
 final _fixedDistTable = _Huff();
@@ -166,7 +311,8 @@ InflateResult inflateZlib(Uint8List d, int start) {
             len = 11 + b.getBits(7);
             val = 0;
           }
-          if (i + len > hlit + hdist) throw const FormatException('too many lengths');
+          if (i + len > hlit + hdist)
+            throw const FormatException('too many lengths');
           while (len-- > 0) {
             lens[i++] = val;
           }
@@ -195,9 +341,11 @@ InflateResult inflateZlib(Uint8List d, int start) {
         if (s >= 29) throw const FormatException('bad length code');
         final len = _lenBase[s] + b.getBits(_lenExtra[s]);
         final ds = _decode(b, dist);
-        if (ds < 0 || ds >= 30) throw const FormatException('bad distance code');
+        if (ds < 0 || ds >= 30)
+          throw const FormatException('bad distance code');
         final back = _distBase[ds] + b.getBits(_distExtra[ds]);
-        if (back > out.length) throw const FormatException('distance too far back');
+        if (back > out.length)
+          throw const FormatException('distance too far back');
         var from = out.length - back;
         for (var n = 0; n < len; n++) {
           out.add(out[from++]);
@@ -213,7 +361,14 @@ InflateResult inflateZlib(Uint8List d, int start) {
 // ------------------------------------------------------------------- entries
 
 class PackEntry {
-  PackEntry(this.type, this.data, this.offset, this.compressedEnd, {this.deltaBaseOffset, this.deltaBaseSha});
+  PackEntry(
+    this.type,
+    this.data,
+    this.offset,
+    this.compressedEnd, {
+    this.deltaBaseOffset,
+    this.deltaBaseSha,
+  });
   final int type; // 1..4, 6=ofs-delta, 7=ref-delta
   final Uint8List data; // raw (maybe delta) data
   final int offset;
@@ -265,10 +420,21 @@ List<PackEntry> scanPackEntries(Uint8List d) {
     }
     final r = inflateZlib(d, i);
     if (r.out.length != len) {
-      throw FormatException('pack entry at $offset: expected $len bytes, got ${r.out.length}');
+      throw FormatException(
+        'pack entry at $offset: expected $len bytes, got ${r.out.length}',
+      );
     }
     i += r.consumed;
-    out.add(PackEntry(type, r.out, offset, i, deltaBaseOffset: baseOff, deltaBaseSha: baseSha));
+    out.add(
+      PackEntry(
+        type,
+        r.out,
+        offset,
+        i,
+        deltaBaseOffset: baseOff,
+        deltaBaseSha: baseSha,
+      ),
+    );
   }
   return out;
 }
@@ -289,7 +455,8 @@ Uint8List applyDelta(Uint8List base, Uint8List delta) {
   }
 
   final baseSize = readVarint();
-  if (baseSize != base.length) throw const FormatException('delta base size mismatch');
+  if (baseSize != base.length)
+    throw const FormatException('delta base size mismatch');
   final resultSize = readVarint();
   final out = BytesBuilder(copy: false);
   while (i < delta.length) {
@@ -303,7 +470,8 @@ Uint8List applyDelta(Uint8List base, Uint8List delta) {
         if (c & (1 << (4 + b)) != 0) len |= delta[i++] << (8 * b);
       }
       if (len == 0) len = 0x10000;
-      if (off + len > base.length) throw const FormatException('delta copy out of range');
+      if (off + len > base.length)
+        throw const FormatException('delta copy out of range');
       out.add(base.sublist(off, off + len));
     } else if (c != 0) {
       out.add(delta.sublist(i, i + c));
@@ -313,7 +481,8 @@ Uint8List applyDelta(Uint8List base, Uint8List delta) {
     }
   }
   final res = out.takeBytes();
-  if (res.length != resultSize) throw const FormatException('delta result size mismatch');
+  if (res.length != resultSize)
+    throw const FormatException('delta result size mismatch');
   return res;
 }
 
@@ -348,7 +517,9 @@ class PackReader {
 
   bool hasObject(String sha) => _idx.containsKey(sha);
 
-  Uint8List _packBytes() => _packCache ??= File('$gitDir/objects/pack/$packName.pack').readAsBytesSync();
+  Uint8List _packBytes() =>
+      _packCache ??= File('$gitDir/objects/pack/$packName.pack')
+          .readAsBytesSync();
 
   Map<String, int> _loadIdx(File f) {
     if (!f.existsSync()) return {};
@@ -419,9 +590,16 @@ class PackReader {
       i += 20;
     }
     final r = inflateZlib(pack, i);
-    if (r.out.length != len) throw FormatException('pack entry at $offset has wrong size');
-    return PackEntry(type, r.out, offset, offset + r.consumed,
-        deltaBaseOffset: baseOff, deltaBaseSha: baseSha);
+    if (r.out.length != len)
+      throw FormatException('pack entry at $offset has wrong size');
+    return PackEntry(
+      type,
+      r.out,
+      offset,
+      offset + r.consumed,
+      deltaBaseOffset: baseOff,
+      deltaBaseSha: baseSha,
+    );
   }
 
   Uint8List readObject(String sha) {
@@ -570,7 +748,10 @@ class PackWriter {
     }
     final bodyBytes = body.takeBytes();
     final packHash = crypto.sha1.convert(bodyBytes).toString();
-    final packBytes = Uint8List.fromList([...bodyBytes, ..._shaBytes(packHash)]);
+    final packBytes = Uint8List.fromList([
+      ...bodyBytes,
+      ..._shaBytes(packHash),
+    ]);
     final name = 'pack-$packHash';
     Directory(_packDir).createSync(recursive: true);
     File('$_packDir/$name.pack').writeAsBytesSync(packBytes, flush: true);
@@ -578,8 +759,13 @@ class PackWriter {
     return name;
   }
 
-  void _writeIdx(String name, String packHash, List<String> shas,
-      Map<String, int> offsets, Map<String, int> crcs) {
+  void _writeIdx(
+    String name,
+    String packHash,
+    List<String> shas,
+    Map<String, int> offsets,
+    Map<String, int> crcs,
+  ) {
     shas.sort();
     final fb = BytesBuilder(copy: false);
     final head = ByteData(8 + 256 * 4);
@@ -608,7 +794,8 @@ class PackWriter {
       offs.add(o);
     }
     for (final o in offs) {
-      final ob = ByteData(4)..setUint32(0, o >= 0x80000000 ? 0x80000000 : o, Endian.big);
+      final ob = ByteData(4)
+        ..setUint32(0, o >= 0x80000000 ? 0x80000000 : o, Endian.big);
       fb.add(ob.buffer.asUint8List());
     }
     if (anyBig) {
@@ -622,7 +809,8 @@ class PackWriter {
     fb.add(_shaBytes(packHash));
     final idxBody = fb.takeBytes();
     final idxHash = crypto.sha1.convert(idxBody).toString();
-    File('$_packDir/$name.idx').writeAsBytesSync([...idxBody, ..._shaBytes(idxHash)], flush: true);
+    File('$_packDir/$name.idx')
+        .writeAsBytesSync([...idxBody, ..._shaBytes(idxHash)], flush: true);
   }
 
   static List<int> _shaBytes(String s) {
@@ -638,10 +826,17 @@ class PackWriter {
 /// the original bytes + a matching .idx. [externalBase] resolves ref-delta
 /// bases that live outside the pack (thin packs). Returns the pack name or
 /// null for an empty pack.
-String? indexPack(String gitDir, Uint8List packBytes,
-    {Uint8List? Function(String sha)? externalBase, String? Function(String sha)? externalType}) {
+String? indexPack(
+  String gitDir,
+  Uint8List packBytes, {
+  Uint8List? Function(String sha)? externalBase,
+  String? Function(String sha)? externalType,
+}) {
   if (packBytes.length < 12) return null;
-  if (packBytes[0] != 0x50 || packBytes[1] != 0x41 || packBytes[2] != 0x43 || packBytes[3] != 0x4B) {
+  if (packBytes[0] != 0x50 ||
+      packBytes[1] != 0x41 ||
+      packBytes[2] != 0x43 ||
+      packBytes[3] != 0x4B) {
     throw const FormatException('not a PACK buffer');
   }
   final entries = scanPackEntries(packBytes);
@@ -665,7 +860,8 @@ String? indexPack(String gitDir, Uint8List packBytes,
       PackEntry base;
       if (type == 6) {
         final b = byOffset[e.deltaBaseOffset!];
-        if (b == null) throw FormatException('bad ofs-delta base ${e.deltaBaseOffset}');
+        if (b == null)
+          throw FormatException('bad ofs-delta base ${e.deltaBaseOffset}');
         base = b;
       } else {
         var b = entryBySha[e.deltaBaseSha!];
@@ -683,10 +879,13 @@ String? indexPack(String gitDir, Uint8List packBytes,
         }
         if (b == null) {
           if (externalBase == null) {
-            throw FormatException('thin pack base ${e.deltaBaseSha} with no resolver');
+            throw FormatException(
+              'thin pack base ${e.deltaBaseSha} with no resolver',
+            );
           }
           final bd = externalBase(e.deltaBaseSha!);
-          if (bd == null) throw FormatException('missing thin base ${e.deltaBaseSha}');
+          if (bd == null)
+            throw FormatException('missing thin base ${e.deltaBaseSha}');
           final t = externalType?.call(e.deltaBaseSha!);
           const nums = {'commit': 1, 'tree': 2, 'blob': 3, 'tag': 4};
           data = applyDelta(bd, data);

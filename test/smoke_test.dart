@@ -15,7 +15,9 @@ void main() {
     expect(reindent('void f() {\nx();\n}'), 'void f() {\n  x();\n}');
   });
   test('config merge keeps defaults', () {
-    final c = AppConfig.merged({'radius': {'card': 10}});
+    final c = AppConfig.merged({
+      'radius': {'card': 10},
+    });
     expect(c.radius('card'), 10);
     expect(c.radius('button'), 12);
   });

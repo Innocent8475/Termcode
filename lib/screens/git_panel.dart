@@ -25,7 +25,9 @@ t.GitAuth? gitAuthOf(AppState s) {
     username: user.isEmpty ? null : user,
     password: pass.isEmpty ? null : pass,
     privateKeyPem: key.isEmpty ? null : key,
-    keyPassphrase: s.settings.s('gitKeyPass').isEmpty ? null : s.settings.s('gitKeyPass'),
+    keyPassphrase: s.settings.s('gitKeyPass').isEmpty
+        ? null
+        : s.settings.s('gitKeyPass'),
   );
 }
 
@@ -110,21 +112,38 @@ class _GitPanelState extends State<GitPanel> {
   void _showError(String text) {
     showAppDialog<void>(
       context,
-      builder: (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
-        Align(
+      builder: (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Align(
             alignment: Alignment.centerLeft,
-            child: Text('Git', style: AppText.pageTitle.copyWith(color: ctx.c.ink))),
-        const SizedBox(height: 10),
-        Align(
+            child: Text(
+              'Git',
+              style: AppText.pageTitle.copyWith(color: ctx.c.ink),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Align(
             alignment: Alignment.centerLeft,
-            child: Text(text, style: AppText.small.copyWith(color: ctx.c.muted))),
-        const SizedBox(height: 18),
-        Row(children: [
-          Expanded(
-              child: DialogButton(
-                  label: 'Close', primary: true, onTap: () => Navigator.pop(ctx))),
-        ]),
-      ]),
+            child: Text(
+              text,
+              style: AppText.small.copyWith(color: ctx.c.muted),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                child: DialogButton(
+                  label: 'Close',
+                  primary: true,
+                  onTap: () => Navigator.pop(ctx),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -134,11 +153,14 @@ class _GitPanelState extends State<GitPanel> {
   Future<void> _initRepo() async {
     final app = AppScope.read(context);
     if (app.root == null) return;
-    final ok = await confirmDialog(context,
-        title: 'Initialize repository here?',
-        message: 'Creates .git in "${baseName(app.root!)}" so the folder '
-            'itself becomes a Git repository.',
-        confirmLabel: 'Initialize');
+    final ok = await confirmDialog(
+      context,
+      title: 'Initialize repository here?',
+      message:
+          'Creates .git in "${baseName(app.root!)}" so the folder '
+          'itself becomes a Git repository.',
+      confirmLabel: 'Initialize',
+    );
     if (!ok) return;
     try {
       Repo.init(app.root!);
@@ -155,21 +177,26 @@ class _GitPanelState extends State<GitPanel> {
   Future<void> _cloneRepo() async {
     final app = AppScope.read(context);
     if (app.root == null) return;
-    final url = await promptDialog(context,
-        title: 'Clone repository',
-        confirmLabel: 'Clone',
-        hint: 'https://host/owner/repo.git\nor git@host:owner/repo.git',
-        keyboard: TextInputType.url);
+    final url = await promptDialog(
+      context,
+      title: 'Clone repository',
+      confirmLabel: 'Clone',
+      hint: 'https://host/owner/repo.git\nor git@host:owner/repo.git',
+      keyboard: TextInputType.url,
+    );
     if (url == null || url.trim().isEmpty) return;
     final name = url.trim().split('/').last.replaceFirst(RegExp(r'\.git$'), '');
     final dir = joinPath(app.root!, name);
     setState(() => _busy = 'Cloning $name…');
     try {
-      await Repo.clone(url.trim(), dir,
-          auth: gitAuthOf(app),
-          onProgress: (p) {
-            if (mounted) setState(() => _busy = p);
-          });
+      await Repo.clone(
+        url.trim(),
+        dir,
+        auth: gitAuthOf(app),
+        onProgress: (p) {
+          if (mounted) setState(() => _busy = p);
+        },
+      );
       if (mounted) showToast(context, 'Cloned $name');
       await app.openProject(LocalFileService(), dir);
       if (mounted) await _reload();
@@ -200,36 +227,43 @@ class _GitPanelState extends State<GitPanel> {
       return;
     }
     await _run('Committing…', (r) async {
-      final sha = r.commit(message,
-          author: GitIdent.now(app.settings.s('gitName'), app.settings.s('gitEmail')));
+      final sha = r.commit(
+        message,
+        author: GitIdent.now(
+          app.settings.s('gitName'),
+          app.settings.s('gitEmail'),
+        ),
+      );
       _msg.clear();
       return 'Committed ${sha.substring(0, 7)}';
     });
   }
 
-  Future<void> _stageAll() =>
-      _run('Staging…', (r) async {
-        await r.add(['.']);
-        return 'Staged';
-      });
+  Future<void> _stageAll() => _run('Staging…', (r) async {
+    await r.add(['.']);
+    return 'Staged';
+  });
 
   Future<void> _stage(String path) => _run('Staging…', (r) async {
-        await r.add([path]);
-        return null;
-      });
+    await r.add([path]);
+    return null;
+  });
 
   Future<void> _unstage(String path) => _run('Unstaging…', (r) async {
-        await r.unstage([path]);
-        return null;
-      });
+    await r.unstage([path]);
+    return null;
+  });
 
   Future<void> _discard(String path) async {
-    final ok = await confirmDialog(context,
-        title: 'Discard changes?',
-        message: '${baseName(path)} goes back to the last staged version. '
-            'This cannot be undone.',
-        confirmLabel: 'Discard',
-        destructive: true);
+    final ok = await confirmDialog(
+      context,
+      title: 'Discard changes?',
+      message:
+          '${baseName(path)} goes back to the last staged version. '
+          'This cannot be undone.',
+      confirmLabel: 'Discard',
+      destructive: true,
+    );
     if (!ok) return;
     await _run('Discarding…', (r) async {
       await r.discard([path]);
@@ -240,51 +274,61 @@ class _GitPanelState extends State<GitPanel> {
   // ------------------------------------------------------------- remote ops
 
   Future<void> _push() => _run('Pushing…', (r) async {
-        await r.push(r.currentBranch,
-            auth: gitAuthOf(AppScope.read(context)),
-            onProgress: (p) {
-              if (mounted) setState(() => _busy = p);
-            });
-        return 'Pushed to origin';
-      });
+    await r.push(
+      r.currentBranch,
+      auth: gitAuthOf(AppScope.read(context)),
+      onProgress: (p) {
+        if (mounted) setState(() => _busy = p);
+      },
+    );
+    return 'Pushed to origin';
+  });
 
   Future<void> _pull() => _run('Pulling…', (r) async {
-        await r.pull(
-            auth: gitAuthOf(AppScope.read(context)),
-            onProgress: (p) {
-              if (mounted) setState(() => _busy = p);
-            });
-        return 'Up to date';
-      });
+    await r.pull(
+      auth: gitAuthOf(AppScope.read(context)),
+      onProgress: (p) {
+        if (mounted) setState(() => _busy = p);
+      },
+    );
+    return 'Up to date';
+  });
 
   void _showRemote() {
     final repo = _repo;
     if (repo == null) return;
     final url = repo.remoteUrl('origin');
-    showAppSheet<void>(context, builder: (ctx) {
-      return SheetList(children: [
-        const SheetLabel('Remote'),
-        DetailRow('origin', url ?? 'not configured'),
-        const SizedBox(height: 6),
-        SheetItem(
-          icon: IconsaxPlusBroken.edit_2,
-          label: 'Set remote URL',
-          subtitle: 'github.com, gitlab… (https or ssh)',
-          onTap: () async {
-            Navigator.pop(ctx);
-            final v = await promptDialog(context,
-                title: 'Remote URL',
-                confirmLabel: 'Save',
-                initial: url ?? '',
-                hint: 'https://github.com/owner/repo.git',
-                keyboard: TextInputType.url);
-            if (v == null || v.trim().isEmpty) return;
-            repo.remoteAdd(v.trim());
-            if (ctx.mounted) showToast(ctx, 'Remote saved');
-          },
-        ),
-      ]);
-    });
+    showAppSheet<void>(
+      context,
+      builder: (ctx) {
+        return SheetList(
+          children: [
+            const SheetLabel('Remote'),
+            DetailRow('origin', url ?? 'not configured'),
+            const SizedBox(height: 6),
+            SheetItem(
+              icon: IconsaxPlusBroken.edit_2,
+              label: 'Set remote URL',
+              subtitle: 'github.com, gitlab… (https or ssh)',
+              onTap: () async {
+                Navigator.pop(ctx);
+                final v = await promptDialog(
+                  context,
+                  title: 'Remote URL',
+                  confirmLabel: 'Save',
+                  initial: url ?? '',
+                  hint: 'https://github.com/owner/repo.git',
+                  keyboard: TextInputType.url,
+                );
+                if (v == null || v.trim().isEmpty) return;
+                repo.remoteAdd(v.trim());
+                if (ctx.mounted) showToast(ctx, 'Remote saved');
+              },
+            ),
+          ],
+        );
+      },
+    );
   }
 
   // -------------------------------------------------------------- branches
@@ -292,43 +336,54 @@ class _GitPanelState extends State<GitPanel> {
   void _showBranches() {
     final repo = _repo;
     if (repo == null) return;
-    showAppSheet<void>(context, builder: (ctx) {
-      final branches = repo.branches();
-      return SheetList(children: [
-        const SheetLabel('Branches'),
-        for (final name in branches.keys)
-          SheetItem(
-            icon: name == repo.currentBranch
-                ? IconsaxPlusBroken.tick_circle
-                : IconsaxPlusBroken.arrow_right_3,
-            label: name,
-            subtitle: name == repo.currentBranch ? 'current' : branches[name],
-            onTap: () async {
-              Navigator.pop(ctx);
-              if (name == repo.currentBranch) return;
-              await _run('Switching to $name…', (r) async {
-                await r.checkoutBranch(name);
-                return 'On $name';
-              });
-            },
-          ),
-        SheetItem(
-          icon: IconsaxPlusBroken.add,
-          label: 'New branch',
-          subtitle: 'from HEAD, then switch to it',
-          onTap: () async {
-            Navigator.pop(ctx);
-            final n = await promptDialog(context,
-                title: 'New branch', confirmLabel: 'Create', hint: 'feature/x');
-            if (n == null || n.trim().isEmpty) return;
-            await _run('Creating…', (r) async {
-              r.createBranch(n.trim());
-              return 'On ${n.trim()}';
-            });
-          },
-        ),
-      ]);
-    });
+    showAppSheet<void>(
+      context,
+      builder: (ctx) {
+        final branches = repo.branches();
+        return SheetList(
+          children: [
+            const SheetLabel('Branches'),
+            for (final name in branches.keys)
+              SheetItem(
+                icon: name == repo.currentBranch
+                    ? IconsaxPlusBroken.tick_circle
+                    : IconsaxPlusBroken.arrow_right_3,
+                label: name,
+                subtitle: name == repo.currentBranch
+                    ? 'current'
+                    : branches[name],
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  if (name == repo.currentBranch) return;
+                  await _run('Switching to $name…', (r) async {
+                    await r.checkoutBranch(name);
+                    return 'On $name';
+                  });
+                },
+              ),
+            SheetItem(
+              icon: IconsaxPlusBroken.add,
+              label: 'New branch',
+              subtitle: 'from HEAD, then switch to it',
+              onTap: () async {
+                Navigator.pop(ctx);
+                final n = await promptDialog(
+                  context,
+                  title: 'New branch',
+                  confirmLabel: 'Create',
+                  hint: 'feature/x',
+                );
+                if (n == null || n.trim().isEmpty) return;
+                await _run('Creating…', (r) async {
+                  r.createBranch(n.trim());
+                  return 'On ${n.trim()}';
+                });
+              },
+            ),
+          ],
+        );
+      },
+    );
   }
 
   // ----------------------------------------------------------------- build
@@ -348,10 +403,12 @@ class _GitPanelState extends State<GitPanel> {
     }
     if (_loading) {
       return Center(
-          child: SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2.4, color: c.ink)));
+        child: SizedBox(
+          width: 24,
+          height: 24,
+          child: CircularProgressIndicator(strokeWidth: 2.4, color: c.ink),
+        ),
+      );
     }
     final repo = _repo;
     if (repo == null) {
@@ -360,79 +417,118 @@ class _GitPanelState extends State<GitPanel> {
         text: '"${baseName(app.root!)}" is not a Git repository yet.',
         children: [
           AppButton(
-              label: 'Initialize repository',
-              icon: IconsaxPlusBroken.add_circle,
-              onTap: _initRepo),
+            label: 'Initialize repository',
+            icon: IconsaxPlusBroken.add_circle,
+            onTap: _initRepo,
+          ),
           const SizedBox(height: 10),
           AppButton(
-              label: 'Clone repository',
-              icon: IconsaxPlusBroken.document_download,
-              kind: AppButtonKind.secondary,
-              onTap: _cloneRepo),
+            label: 'Clone repository',
+            icon: IconsaxPlusBroken.document_download,
+            kind: AppButtonKind.secondary,
+            onTap: _cloneRepo,
+          ),
         ],
       );
     }
 
     final st = _status;
-    final staged = st?.entries.where((e) => e.staged.isNotEmpty).toList() ?? const [];
-    final changed = st?.entries.where((e) => e.staged.isEmpty && (e.worktree == 'M' || e.worktree == 'D')).toList() ?? const [];
-    final untracked = st?.entries.where((e) => e.worktree == '?').toList() ?? const [];
+    final staged =
+        st?.entries.where((e) => e.staged.isNotEmpty).toList() ?? const [];
+    final changed =
+        st?.entries
+            .where(
+              (e) =>
+                  e.staged.isEmpty && (e.worktree == 'M' || e.worktree == 'D'),
+            )
+            .toList() ??
+        const [];
+    final untracked =
+        st?.entries.where((e) => e.worktree == '?').toList() ?? const [];
     final ab = repo.aheadBehind();
     final log = _log ?? const <LogEntry>[];
 
-    return Column(children: [
-      _header(app, repo, ab, staged.length + changed.length + untracked.length),
-      if (_busy != null)
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-          child: Text(_busy!, style: AppText.small.copyWith(color: c.muted)),
+    return Column(
+      children: [
+        _header(
+          app,
+          repo,
+          ab,
+          staged.length + changed.length + untracked.length,
         ),
-      Expanded(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-          children: [
-            _commitBox(c, staged),
-            _section('Staged changes', '${staged.length}', IconsaxPlusBroken.tick_circle,
-                staged, staged: true),
-            _section('Changes', '${changed.length}', IconsaxPlusBroken.save_2, changed),
-            _section('Untracked', '${untracked.length}', IconsaxPlusBroken.add,
-                untracked),
-            _branchesCard(repo, ab),
-            _logCard(c, log),
-            const SizedBox(height: 12),
-          ],
+        if (_busy != null)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+            child: Text(_busy!, style: AppText.small.copyWith(color: c.muted)),
+          ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+            children: [
+              _commitBox(c, staged),
+              _section(
+                'Staged changes',
+                '${staged.length}',
+                IconsaxPlusBroken.tick_circle,
+                staged,
+                staged: true,
+              ),
+              _section(
+                'Changes',
+                '${changed.length}',
+                IconsaxPlusBroken.save_2,
+                changed,
+              ),
+              _section(
+                'Untracked',
+                '${untracked.length}',
+                IconsaxPlusBroken.add,
+                untracked,
+              ),
+              _branchesCard(repo, ab),
+              _logCard(c, log),
+              const SizedBox(height: 12),
+            ],
+          ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 
   Widget _header(AppState app, Repo repo, (int, int)? ab, int dirty) {
     final c = context.c;
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 6, 12, 6),
-      child: Row(children: [
-        Icon(IconsaxPlusBroken.code_circle, size: 19, color: c.muted),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(repo.currentBranch,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppText.bodyMedium.copyWith(color: c.ink)),
-            Text(
-              ab == null
-                  ? '$dirty change${dirty == 1 ? '' : 's'}'
-                  : '↑${ab.$1}  ↓${ab.$2}   ${dirty == 0 ? 'clean' : '$dirty change${dirty == 1 ? '' : 's'}'}',
-              style: AppText.caption.copyWith(color: c.muted),
+      child: Row(
+        children: [
+          Icon(IconsaxPlusBroken.code_circle, size: 19, color: c.muted),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  repo.currentBranch,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.bodyMedium.copyWith(color: c.ink),
+                ),
+                Text(
+                  ab == null
+                      ? '$dirty change${dirty == 1 ? '' : 's'}'
+                      : '↑${ab.$1}  ↓${ab.$2}   ${dirty == 0 ? 'clean' : '$dirty change${dirty == 1 ? '' : 's'}'}',
+                  style: AppText.caption.copyWith(color: c.muted),
+                ),
+              ],
             ),
-          ]),
-        ),
-        _MiniBtn(IconsaxPlusBroken.refresh, 'Refresh', () => _reload()),
-        _MiniBtn(IconsaxPlusBroken.arrow_up_2, 'Push', _push),
-        _MiniBtn(IconsaxPlusBroken.arrow_down_2, 'Pull', _pull),
-        _MiniBtn(IconsaxPlusBroken.cloud, 'Remote', _showRemote),
-      ]),
+          ),
+          _MiniBtn(IconsaxPlusBroken.refresh, 'Refresh', () => _reload()),
+          _MiniBtn(IconsaxPlusBroken.arrow_up_2, 'Push', _push),
+          _MiniBtn(IconsaxPlusBroken.arrow_down_2, 'Pull', _pull),
+          _MiniBtn(IconsaxPlusBroken.cloud, 'Remote', _showRemote),
+        ],
+      ),
     );
   }
 
@@ -443,88 +539,109 @@ class _GitPanelState extends State<GitPanel> {
         color: c.neutral,
         borderRadius: context.rad('smallCard'),
       ),
-      child: Column(children: [
-        TextField(
-          controller: _msg,
-          minLines: 1,
-          maxLines: 4,
-          cursorColor: c.ink,
-          style: AppText.input.copyWith(color: c.ink),
-          decoration: InputDecoration(
-            isDense: true,
-            border: InputBorder.none,
-            hintText: 'Commit message',
-            hintStyle: AppText.input.copyWith(color: c.hint),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
-            child: AppButton(
-              label: 'Commit',
-              icon: IconsaxPlusBroken.tick_circle,
-              onTap: _busy == null ? _commit : null,
+      child: Column(
+        children: [
+          TextField(
+            controller: _msg,
+            minLines: 1,
+            maxLines: 4,
+            cursorColor: c.ink,
+            style: AppText.input.copyWith(color: c.ink),
+            decoration: InputDecoration(
+              isDense: true,
+              border: InputBorder.none,
+              hintText: 'Commit message',
+              hintStyle: AppText.input.copyWith(color: c.hint),
             ),
           ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: AppButton(
-              label: 'Stage all',
-              icon: IconsaxPlusBroken.add,
-              kind: AppButtonKind.secondary,
-              onTap: _busy == null ? _stageAll : null,
-            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: AppButton(
+                  label: 'Commit',
+                  icon: IconsaxPlusBroken.tick_circle,
+                  onTap: _busy == null ? _commit : null,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: AppButton(
+                  label: 'Stage all',
+                  icon: IconsaxPlusBroken.add,
+                  kind: AppButtonKind.secondary,
+                  onTap: _busy == null ? _stageAll : null,
+                ),
+              ),
+            ],
           ),
-        ]),
-      ]),
+        ],
+      ),
     );
   }
 
-  Widget _section(String title, String count, IconData icon, List<GitStatusEntry> entries,
-      {bool staged = false}) {
+  Widget _section(
+    String title,
+    String count,
+    IconData icon,
+    List<GitStatusEntry> entries, {
+    bool staged = false,
+  }) {
     final c = context.c;
     return Padding(
       padding: const EdgeInsets.only(top: 16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-          child: Row(children: [
-            Icon(icon, size: 15, color: c.muted),
-            const SizedBox(width: 8),
-            Text('$title ($count)'.toUpperCase(),
-                style: AppText.upperLabel.copyWith(color: c.muted)),
-          ]),
-        ),
-        for (final e in entries)
-          Pressable(
-            scale: 1,
-            onLongPress: () => _entrySheet(e),
-            onTap: () => _entrySheet(e),
-            builder: (_, pressed) => AnimatedContainer(
-              duration: context.cfg.motion('fast'),
-              height: 46,
-              margin: const EdgeInsets.only(bottom: 2),
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: pressed ? c.neutral : Colors.transparent,
-                borderRadius: context.rad('row'),
-              ),
-              child: Row(children: [
-                _changeChip(e),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    e.path,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.monoSmall.copyWith(color: c.ink, fontSize: 13),
-                  ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            child: Row(
+              children: [
+                Icon(icon, size: 15, color: c.muted),
+                const SizedBox(width: 8),
+                Text(
+                  '$title ($count)'.toUpperCase(),
+                  style: AppText.upperLabel.copyWith(color: c.muted),
                 ),
-                Icon(IconsaxPlusBroken.more, size: 18, color: c.hint),
-              ]),
+              ],
             ),
           ),
-      ]),
+          for (final e in entries)
+            Pressable(
+              scale: 1,
+              onLongPress: () => _entrySheet(e),
+              onTap: () => _entrySheet(e),
+              builder: (_, pressed) => AnimatedContainer(
+                duration: context.cfg.motion('fast'),
+                height: 46,
+                margin: const EdgeInsets.only(bottom: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: pressed ? c.neutral : Colors.transparent,
+                  borderRadius: context.rad('row'),
+                ),
+                child: Row(
+                  children: [
+                    _changeChip(e),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        e.path,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.monoSmall.copyWith(
+                          color: c.ink,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    Icon(IconsaxPlusBroken.more, size: 18, color: c.hint),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -534,18 +651,26 @@ class _GitPanelState extends State<GitPanel> {
     final color = code == 'D'
         ? c.danger
         : code == 'A'
-            ? Colors.green
-            : code == '?'
-                ? c.muted
-                : Colors.orange;
+        ? Colors.green
+        : code == '?'
+        ? c.muted
+        : Colors.orange;
     return Container(
       width: 26,
       height: 24,
       alignment: Alignment.center,
-      decoration: BoxDecoration(color: c.chip, borderRadius: context.rad('smallElement')),
+      decoration: BoxDecoration(
+        color: c.chip,
+        borderRadius: context.rad('smallElement'),
+      ),
       child: Text(
-        e.staged.isNotEmpty && e.worktree.isNotEmpty ? '\$e.staged\$e.worktree' : code,
-        style: AppText.caption.copyWith(color: color, fontWeight: FontWeight.w600),
+        e.staged.isNotEmpty && e.worktree.isNotEmpty
+            ? '\$e.staged\$e.worktree'
+            : code,
+        style: AppText.caption.copyWith(
+          color: color,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -553,52 +678,65 @@ class _GitPanelState extends State<GitPanel> {
   void _entrySheet(GitStatusEntry e) {
     final repo = _repo;
     if (repo == null) return;
-    showAppSheet<void>(context, builder: (ctx) {
-      void run(VoidCallback fn) {
-        Navigator.pop(ctx);
-        fn();
-      }
+    showAppSheet<void>(
+      context,
+      builder: (ctx) {
+        void run(VoidCallback fn) {
+          Navigator.pop(ctx);
+          fn();
+        }
 
-      return SheetList(children: [
-        SheetLabel(e.path),
-        if (e.worktree == '?') ...[
-          SheetItem(
-              icon: IconsaxPlusBroken.add,
-              label: 'Stage',
-              onTap: () => run(() => _stage(e.path))),
-        ] else ...[
-          if (e.staged.isEmpty)
-            SheetItem(
+        return SheetList(
+          children: [
+            SheetLabel(e.path),
+            if (e.worktree == '?') ...[
+              SheetItem(
                 icon: IconsaxPlusBroken.add,
                 label: 'Stage',
-                onTap: () => run(() => _stage(e.path))),
-          if (e.staged.isNotEmpty)
+                onTap: () => run(() => _stage(e.path)),
+              ),
+            ] else ...[
+              if (e.staged.isEmpty)
+                SheetItem(
+                  icon: IconsaxPlusBroken.add,
+                  label: 'Stage',
+                  onTap: () => run(() => _stage(e.path)),
+                ),
+              if (e.staged.isNotEmpty)
+                SheetItem(
+                  icon: IconsaxPlusBroken.minus,
+                  label: 'Unstage',
+                  onTap: () => run(() => _unstage(e.path)),
+                ),
+              if (e.worktree == 'M' || e.worktree == 'D')
+                SheetItem(
+                  icon: IconsaxPlusBroken.save_2,
+                  label: 'Discard changes',
+                  danger: true,
+                  onTap: () => run(() => _discard(e.path)),
+                ),
+            ],
             SheetItem(
-                icon: IconsaxPlusBroken.minus,
-                label: 'Unstage',
-                onTap: () => run(() => _unstage(e.path))),
-          if (e.worktree == 'M' || e.worktree == 'D')
+              icon: IconsaxPlusBroken.document_code,
+              label: 'View diff',
+              onTap: () => run(() => _showDiff(e)),
+            ),
             SheetItem(
-                icon: IconsaxPlusBroken.save_2,
-                label: 'Discard changes',
-                danger: true,
-                onTap: () => run(() => _discard(e.path))),
-        ],
-        SheetItem(
-            icon: IconsaxPlusBroken.document_code,
-            label: 'View diff',
-            onTap: () => run(() => _showDiff(e))),
-        SheetItem(
-            icon: IconsaxPlusBroken.eye,
-            label: 'Open file',
-            onTap: () => run(() async {
-                  final app = AppScope.read(context);
-                  final ok = await guard(context,
-                      () async => await app.openFile(joinPath(app.root!, e.path)));
-                  if (ok) widget.onClose?.call();
-                })),
-      ]);
-    });
+              icon: IconsaxPlusBroken.eye,
+              label: 'Open file',
+              onTap: () => run(() async {
+                final app = AppScope.read(context);
+                final ok = await guard(
+                  context,
+                  () async => await app.openFile(joinPath(app.root!, e.path)),
+                );
+                if (ok) widget.onClose?.call();
+              }),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Future<void> _showDiff(GitStatusEntry e) async {
@@ -615,34 +753,42 @@ class _GitPanelState extends State<GitPanel> {
       full: true,
       builder: (ctx) {
         final c = ctx.c;
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
-            child: Text('DIFF  ${e.path}',
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+              child: Text(
+                'DIFF  ${e.path}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppText.bodyMedium.copyWith(color: c.ink)),
-          ),
-          Expanded(
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: c.neutral,
-                borderRadius: ctx.rad('smallCard'),
+                style: AppText.bodyMedium.copyWith(color: c.ink),
               ),
-              child: SingleChildScrollView(
-                child: SelectionArea(
-                  child: Text(
-                    text.isEmpty ? 'No textual changes.' : text,
-                    style: AppText.monoSmall.copyWith(
-                        color: c.ink, fontSize: 12.5, height: 1.45),
+            ),
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: c.neutral,
+                  borderRadius: ctx.rad('smallCard'),
+                ),
+                child: SingleChildScrollView(
+                  child: SelectionArea(
+                    child: Text(
+                      text.isEmpty ? 'No textual changes.' : text,
+                      style: AppText.monoSmall.copyWith(
+                        color: c.ink,
+                        fontSize: 12.5,
+                        height: 1.45,
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ]);
+          ],
+        );
       },
     );
   }
@@ -663,17 +809,21 @@ class _GitPanelState extends State<GitPanel> {
             border: Border.all(color: c.border, width: 0.6),
             borderRadius: context.rad('row'),
           ),
-          child: Row(children: [
-            Icon(IconsaxPlusBroken.hierarchy_2, size: 21, color: c.icon),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(repo.currentBranch,
-                  style: AppText.fileName.copyWith(color: c.ink)),
-            ),
-            Text('branches', style: AppText.caption.copyWith(color: c.muted)),
-            const SizedBox(width: 6),
-            Icon(IconsaxPlusBroken.arrow_right_3, size: 18, color: c.muted),
-          ]),
+          child: Row(
+            children: [
+              Icon(IconsaxPlusBroken.hierarchy_2, size: 21, color: c.icon),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(
+                  repo.currentBranch,
+                  style: AppText.fileName.copyWith(color: c.ink),
+                ),
+              ),
+              Text('branches', style: AppText.caption.copyWith(color: c.muted)),
+              const SizedBox(width: 6),
+              Icon(IconsaxPlusBroken.arrow_right_3, size: 18, color: c.muted),
+            ],
+          ),
         ),
       ),
     );
@@ -683,47 +833,65 @@ class _GitPanelState extends State<GitPanel> {
     if (log.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 16),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-          child: Text('HISTORY', style: AppText.upperLabel.copyWith(color: c.muted)),
-        ),
-        for (final l in log)
-          Container(
-            height: 52,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            margin: const EdgeInsets.only(bottom: 2),
-            child: Row(children: [
-              Container(
-                width: 40,
-                height: 34,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                    color: c.chip, borderRadius: context.rad('smallElement')),
-                child: Text(l.sha.substring(0, 7),
-                    style: AppText.monoSmall.copyWith(color: c.muted, fontSize: 11)),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(l.commit.subject,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.fileName.copyWith(color: c.ink)),
-                    Text(
-                        '${l.commit.author.name} · ${_when(l.commit.author.time)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppText.caption.copyWith(color: c.muted)),
-                  ],
-                ),
-              ),
-            ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            child: Text(
+              'HISTORY',
+              style: AppText.upperLabel.copyWith(color: c.muted),
+            ),
           ),
-      ]),
+          for (final l in log)
+            Container(
+              height: 52,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              margin: const EdgeInsets.only(bottom: 2),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: c.chip,
+                      borderRadius: context.rad('smallElement'),
+                    ),
+                    child: Text(
+                      l.sha.substring(0, 7),
+                      style: AppText.monoSmall.copyWith(
+                        color: c.muted,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l.commit.subject,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.fileName.copyWith(color: c.ink),
+                        ),
+                        Text(
+                          '${l.commit.author.name} · ${_when(l.commit.author.time)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.caption.copyWith(color: c.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -745,18 +913,22 @@ class _MiniBtn extends StatelessWidget {
   final VoidCallback? onTap;
   @override
   Widget build(BuildContext context) => Pressable(
-        scale: 0.9,
-        semanticLabel: label,
-        onTap: onTap,
-        builder: (_, _) => Padding(
-          padding: const EdgeInsets.all(9),
-          child: Icon(icon, size: 21, color: context.c.icon),
-        ),
-      );
+    scale: 0.9,
+    semanticLabel: label,
+    onTap: onTap,
+    builder: (_, _) => Padding(
+      padding: const EdgeInsets.all(9),
+      child: Icon(icon, size: 21, color: context.c.icon),
+    ),
+  );
 }
 
 class _NoGit extends StatelessWidget {
-  const _NoGit({required this.icon, required this.text, this.children = const []});
+  const _NoGit({
+    required this.icon,
+    required this.text,
+    this.children = const [],
+  });
   final IconData icon;
   final String text;
   final List<Widget> children;
@@ -766,15 +938,20 @@ class _NoGit extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 46, color: c.hint),
-          const SizedBox(height: 14),
-          Text(text,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 46, color: c.hint),
+            const SizedBox(height: 14),
+            Text(
+              text,
               textAlign: TextAlign.center,
-              style: AppText.small.copyWith(color: c.muted)),
-          const SizedBox(height: 20),
-          ...children,
-        ]),
+              style: AppText.small.copyWith(color: c.muted),
+            ),
+            const SizedBox(height: 20),
+            ...children,
+          ],
+        ),
       ),
     );
   }
@@ -791,11 +968,14 @@ void openGitPanel(BuildContext context) {
 Future<void> gitInitFlow(BuildContext context) async {
   final app = AppScope.read(context);
   if (app.root == null) return;
-  final ok = await confirmDialog(context,
-      title: 'Initialize repository here?',
-      message: 'Creates .git in "${baseName(app.root!)}" so the folder '
-          'itself becomes a Git repository.',
-      confirmLabel: 'Initialize');
+  final ok = await confirmDialog(
+    context,
+    title: 'Initialize repository here?',
+    message:
+        'Creates .git in "${baseName(app.root!)}" so the folder '
+        'itself becomes a Git repository.',
+    confirmLabel: 'Initialize',
+  );
   if (!ok || !context.mounted) return;
   try {
     Repo.init(app.root!);
@@ -811,18 +991,19 @@ Future<void> gitInitFlow(BuildContext context) async {
 Future<void> gitCloneFlow(BuildContext context) async {
   final app = AppScope.read(context);
   if (app.root == null || !context.mounted) return;
-  final url = await promptDialog(context,
-      title: 'Clone repository',
-      confirmLabel: 'Clone',
-      hint: 'https://host/owner/repo.git  or  git@host:owner/repo.git',
-      keyboard: TextInputType.url);
+  final url = await promptDialog(
+    context,
+    title: 'Clone repository',
+    confirmLabel: 'Clone',
+    hint: 'https://host/owner/repo.git  or  git@host:owner/repo.git',
+    keyboard: TextInputType.url,
+  );
   if (url == null || url.trim().isEmpty || !context.mounted) return;
   final name = url.trim().split('/').last.replaceFirst(RegExp(r'\.git$'), '');
   final dir = joinPath(app.root!, name);
   showToast(context, 'Cloning $name…');
   try {
-    await Repo.clone(url.trim(), dir,
-        auth: gitAuthOf(app), onProgress: (_) {});
+    await Repo.clone(url.trim(), dir, auth: gitAuthOf(app), onProgress: (_) {});
     await app.openProject(LocalFileService(), dir);
     app.refreshGitBadge();
     if (context.mounted) {

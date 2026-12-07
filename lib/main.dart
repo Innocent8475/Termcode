@@ -17,9 +17,14 @@ Future<void> main() async {
   await AppPaths.init();
   await NativeEnv.init();
   UbuntuService.instance.init(
-      nativeLibraryDir: NativeEnv.nativeLibraryDir, deviceAbi: NativeEnv.ubuntuAbi);
+    nativeLibraryDir: NativeEnv.nativeLibraryDir,
+    deviceAbi: NativeEnv.ubuntuAbi,
+  );
   final state = await AppState.create();
-  AppText.configure(ui: state.config.uiFont, monoFont: state.settings.s('editorFont'));
+  AppText.configure(
+    ui: state.config.uiFont,
+    monoFont: state.settings.s('editorFont'),
+  );
   runApp(TermCodeApp(state: state));
   state.restoreSession();
 }
@@ -52,29 +57,41 @@ class _TermCodeAppState extends State<TermCodeApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return AppScope(
       state: widget.state,
-      child: Builder(builder: (context) {
-        final s = AppScope.of(context);
-        AppText.configure(ui: s.config.uiFont, monoFont: s.settings.s('editorFont'));
-        final platform = WidgetsBinding.instance.platformDispatcher.platformBrightness;
-        final def = s.themeFor(platform);
-        final dark = def.brightness == Brightness.dark;
-        return MaterialApp(
-          title: 'TermCode',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.build(def, s.config),
-          builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
-            value: SystemUiOverlayStyle(
-              statusBarColor: Colors.transparent,
-              systemNavigationBarColor: Colors.transparent,
-              statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-              systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-              systemNavigationBarContrastEnforced: false,
+      child: Builder(
+        builder: (context) {
+          final s = AppScope.of(context);
+          AppText.configure(
+            ui: s.config.uiFont,
+            monoFont: s.settings.s('editorFont'),
+          );
+          final platform =
+              WidgetsBinding.instance.platformDispatcher.platformBrightness;
+          final def = s.themeFor(platform);
+          final dark = def.brightness == Brightness.dark;
+          return MaterialApp(
+            title: 'TermCode',
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.build(def, s.config),
+            builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+              value: SystemUiOverlayStyle(
+                statusBarColor: Colors.transparent,
+                systemNavigationBarColor: Colors.transparent,
+                statusBarIconBrightness: dark
+                    ? Brightness.light
+                    : Brightness.dark,
+                systemNavigationBarIconBrightness: dark
+                    ? Brightness.light
+                    : Brightness.dark,
+                systemNavigationBarContrastEnforced: false,
+              ),
+              child: child!,
             ),
-            child: child!,
-          ),
-          home: s.onboarded ? const WorkspaceScreen() : const OnboardingScreen(),
-        );
-      }),
+            home: s.onboarded
+                ? const WorkspaceScreen()
+                : const OnboardingScreen(),
+          );
+        },
+      ),
     );
   }
 }

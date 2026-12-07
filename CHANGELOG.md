@@ -1,7 +1,9 @@
-# TermCode — Changelog: v6 → v7
+# TermCode — Changelog
 
-Everything done on top of the v6 project, in order. Two deliveries: **v7.0**
-(first v7 build, the Ubuntu terminal) and **v7.1** (the latest build).
+Everything done on top of the v6 project, in order: **v7.0** (Ubuntu
+terminal), **v7.1** (fixes & features), **v8** (review pass), **v8.1**
+(file manager, terminal as a tab, eruda console), **v9** (open-source
+release build).
 
 ---
 
@@ -21,7 +23,50 @@ Everything done on top of the v6 project, in order. Two deliveries: **v7.0**
 - **SFTP host keys: trust on first use.** The first connection pins the server key; a changed key is refused with a clear message
   unless "Accept a changed host key" is on. A "Forget" row in the connection form clears the pin.
 
-## v8.1 — File manager, terminal as a tab, eruda console (this build)
+## v9 — Open-source release build (0.6.0)
+
+### Fixes
+- **Settings headers: the row keeps the status-bar inset.** The solid
+  background now fills the status-bar area while the back button and title
+  sit below it, exactly like before — only the fade was replaced by the
+  solid colour.
+- File manager: cutting/copying a multi-selection no longer leaves the
+  bottom bar stuck in "selected" mode (the selection is cleared with the
+  flags).
+- Command palette: the terminal entry says "Hide terminal (minimize)" in
+  the tab placement too (it watched the drawer flag only).
+- A generated `GeneratedPluginRegistrant.java` that had leaked into
+  `android/app/src/main/java` (a build artifact) is removed from the repo.
+
+### Features
+- **Paste button in the terminal** (drawer header and tab toolbar): paste
+  from the clipboard without selecting text first — copy stays in the
+  selection toolbar, as in real terminals.
+- **Pinch to zoom the editor font** (10–24 pt): two fingers, like every
+  mobile editor. Implemented as a raw pointer listener, so taps, drags and
+  selections are untouched.
+- **Case ops and sort lines** in the command palette: uppercase / lowercase
+  / title case selection (whole file when nothing is selected), sort
+  lines A→Z.
+- **File manager sort** — name / date / size / type from the ⋮ menu, the
+  same order as the project tree (one shared comparator, folders first).
+- **Word count** in the file info sheet (lines / words / characters).
+- **File manager in the command palette.**
+- Whole codebase run through `dart format` (tall style) — 35/35 tests
+  pass, `flutter analyze` clean; the one-line guard style is kept and
+  documented in `analysis_options.yaml`.
+
+### Open-source release
+- **Package name `com.termcode.beta`** (namespace, applicationId, Kotlin
+  package moved with it).
+- **New launcher icon** from the supplied artwork: legacy PNGs for every
+  density plus an adaptive icon (Android 8+) with the artwork inside the
+  safe zone.
+- **MIT LICENSE**, **CONTRIBUTING.md** and a rewritten **README**
+  (features, build-from-source, project layout, FAQ incl. why
+  targetSdk 28), plus a screenshot and a proper `.gitignore`.
+
+## v8.1 — File manager, terminal as a tab, eruda console
 
 ### File manager (Files)
 - **A real file manager, not a picker**: browse every storage — internal,

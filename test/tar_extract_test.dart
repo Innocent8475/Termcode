@@ -153,34 +153,41 @@ void main() {
   });
 
   test(
-      'PAX records are metadata: no PaxHeaders junk, overrides applied',
-      () async {
-    // exactly the shape of the ubuntu-base tarball: a PAX record named
-    // "<dir>/PaxHeaders.XXX/<file>" followed by the real file
-    final t = TarBuilder()
-      ..dir('etc/dpkg')
-      ..paxEntry('./PaxHeaders/etc/dpkg/dpkg.cfg', {
-        'mtime': '1650362560.492139887',
-        'atime': '1650362560.492139887',
-      })
-      ..file('etc/dpkg/dpkg.cfg', 'quiet\n', mode: m644)
-      // long path that only fits through a PAX path record
-      ..paxEntry('etc/deep/PaxHeaders.987/l', {'path': 'a/' * 80 + 'leaf.txt'})
-      ..file('l', 'content', mode: m644);
-    t.end();
-    final (r, dest) = await extract(t.bytes());
-    expect(r.ok, isTrue, reason: r.sampleErrors.join('; '));
-    var pax = 0;
-    for (final e in dest.listSync(recursive: true, followLinks: false)) {
-      final n = e.path.split('/').last;
-      if (n.startsWith('PaxHeaders') || n.startsWith('@PaxHeader')) pax++;
-    }
-    expect(pax, 0, reason: 'PAX record was extracted as a real entry');
-    expect(File('${dest.path}/etc/dpkg/dpkg.cfg').readAsStringSync(),
-        'quiet\n');
-    expect(File('${dest.path}/${'a/' * 80}leaf.txt').readAsStringSync(),
-        'content');
-  });
+    'PAX records are metadata: no PaxHeaders junk, overrides applied',
+    () async {
+      // exactly the shape of the ubuntu-base tarball: a PAX record named
+      // "<dir>/PaxHeaders.XXX/<file>" followed by the real file
+      final t = TarBuilder()
+        ..dir('etc/dpkg')
+        ..paxEntry('./PaxHeaders/etc/dpkg/dpkg.cfg', {
+          'mtime': '1650362560.492139887',
+          'atime': '1650362560.492139887',
+        })
+        ..file('etc/dpkg/dpkg.cfg', 'quiet\n', mode: m644)
+        // long path that only fits through a PAX path record
+        ..paxEntry('etc/deep/PaxHeaders.987/l', {
+          'path': 'a/' * 80 + 'leaf.txt',
+        })
+        ..file('l', 'content', mode: m644);
+      t.end();
+      final (r, dest) = await extract(t.bytes());
+      expect(r.ok, isTrue, reason: r.sampleErrors.join('; '));
+      var pax = 0;
+      for (final e in dest.listSync(recursive: true, followLinks: false)) {
+        final n = e.path.split('/').last;
+        if (n.startsWith('PaxHeaders') || n.startsWith('@PaxHeader')) pax++;
+      }
+      expect(pax, 0, reason: 'PAX record was extracted as a real entry');
+      expect(
+        File('${dest.path}/etc/dpkg/dpkg.cfg').readAsStringSync(),
+        'quiet\n',
+      );
+      expect(
+        File('${dest.path}/${'a/' * 80}leaf.txt').readAsStringSync(),
+        'content',
+      );
+    },
+  );
 
   test('PAX linkpath drives a symlink target', () async {
     final t = TarBuilder()
@@ -193,8 +200,7 @@ void main() {
     expect(Link('${dest.path}/l').targetSync(), 'real');
   });
 
-  test('hard links are materialised as real copies of their target',
-      () async {
+  test('hard links are materialised as real copies of their target', () async {
     final t = TarBuilder()
       ..file('usr/bin/perl', 'PERLDATA', mode: m755)
       ..hardlink('usr/bin/perl5.34.0', 'usr/bin/perl') // root-relative
@@ -206,8 +212,9 @@ void main() {
     expect(r.ok, isTrue, reason: r.sampleErrors.join('; '));
     expect(r.hardlinks, 3);
     expect(
-        File('${dest.path}/usr/bin/perl5.34.0').readAsStringSync(),
-        'PERLDATA');
+      File('${dest.path}/usr/bin/perl5.34.0').readAsStringSync(),
+      'PERLDATA',
+    );
     expect(File('${dest.path}/usr/bin/uncompress').readAsStringSync(), 'GZ');
     expect(File('${dest.path}/usr/bin/abs').readAsStringSync(), 'PERLDATA');
     // modes must match the target (0755), not a default 0644
@@ -224,8 +231,10 @@ void main() {
     t.end();
     final (r, dest) = await extract(t.bytes());
     expect(r.ok, isTrue, reason: r.sampleErrors.join('; '));
-    expect(File('${dest.path}/$long/deep-file.txt').readAsStringSync(),
-        'payload');
+    expect(
+      File('${dest.path}/$long/deep-file.txt').readAsStringSync(),
+      'payload',
+    );
     // linknames are stored verbatim: no resolution, no re-rooting
     expect(Link('${dest.path}/alias').targetSync(), '$long/../target');
   });
@@ -252,21 +261,25 @@ void main() {
     expect(r.errors, 2, reason: r.sampleErrors.join('; '));
     expect(File('${dest.path}/absolute.txt').readAsStringSync(), 're-rooted');
     expect(
-        File('${dest.path}/also-ok.txt').readAsStringSync(), 'dotdot inside');
+      File('${dest.path}/also-ok.txt').readAsStringSync(),
+      'dotdot inside',
+    );
     expect(File('${dest.path}/b').existsSync(), isFalse);
     expect(File('${dest.parent.path}/escape.txt').existsSync(), isFalse);
   });
 
-  test('a corrupted header aborts with an error instead of scraping junk',
-      () async {
-    final t = TarBuilder()..file('good.txt', 'good');
-    t.end();
-    final bytes = t.bytes();
-    bytes[20] = 0x41; // any byte change invalidates the stored checksum
-    final (r, _) = await extract(bytes);
-    expect(r.ok, isFalse);
-    expect(r.sampleErrors.first, contains('corrupt archive'));
-  });
+  test(
+    'a corrupted header aborts with an error instead of scraping junk',
+    () async {
+      final t = TarBuilder()..file('good.txt', 'good');
+      t.end();
+      final bytes = t.bytes();
+      bytes[20] = 0x41; // any byte change invalidates the stored checksum
+      final (r, _) = await extract(bytes);
+      expect(r.ok, isFalse);
+      expect(r.sampleErrors.first, contains('corrupt archive'));
+    },
+  );
 
   test('setuid/setgid bits survive the mode pass', () async {
     final t = TarBuilder()

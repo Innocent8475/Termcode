@@ -64,7 +64,10 @@ class Settings {
     'termFontSize': {13.5: 12},
   };
 
-  static Future<Settings> load(SharedPreferences prefs, {Map<String, Object?> extra = const {}}) async {
+  static Future<Settings> load(
+    SharedPreferences prefs, {
+    Map<String, Object?> extra = const {},
+  }) async {
     final m = <String, Object?>{...defaults, ...extra};
     final raw = prefs.getString('settings');
     if (raw != null) {
@@ -85,10 +88,14 @@ class Settings {
     return Settings._(prefs, m);
   }
 
-  bool b(String k) => _m[k] is bool ? _m[k] as bool : (defaults[k] as bool? ?? false);
-  double d(String k) => _m[k] is num ? (_m[k] as num).toDouble() : ((defaults[k] as num?)?.toDouble() ?? 0);
+  bool b(String k) =>
+      _m[k] is bool ? _m[k] as bool : (defaults[k] as bool? ?? false);
+  double d(String k) => _m[k] is num
+      ? (_m[k] as num).toDouble()
+      : ((defaults[k] as num?)?.toDouble() ?? 0);
   int i(String k) => d(k).round();
-  String s(String k) => _m[k] is String ? _m[k] as String : (defaults[k] as String? ?? '');
+  String s(String k) =>
+      _m[k] is String ? _m[k] as String : (defaults[k] as String? ?? '');
 
   void set(String k, Object v) {
     _m[k] = v;

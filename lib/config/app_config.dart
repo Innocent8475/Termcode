@@ -10,23 +10,51 @@ class AppConfig extends ThemeExtension<AppConfig> {
   /// Built-in fallback, mirrors assets/config/app_config.json.
   static const Map<String, dynamic> fallback = {
     'radius': {
-      'iconButton': 12, 'button': 12, 'pill': 100, 'chip': 10, 'tab': 10,
-      'toolbar': 12, 'switch': 6, 'input': 12, 'card': 18, 'smallCard': 14,
-      'row': 10, 'smallElement': 8, 'sheet': 20, 'dialog': 16, 'toast': 12,
+      'iconButton': 12,
+      'button': 12,
+      'pill': 100,
+      'chip': 10,
+      'tab': 10,
+      'toolbar': 12,
+      'switch': 6,
+      'input': 12,
+      'card': 18,
+      'smallCard': 14,
+      'row': 10,
+      'smallElement': 8,
+      'sheet': 20,
+      'dialog': 16,
+      'toast': 12,
       'editorCard': 18,
     },
     'size': {
-      'iconButton': 44, 'button': 48, 'buttonSmall': 44, 'tab': 40,
-      'treeRow': 42, 'toolRow': 46, 'actionBar': 44, 'listRow': 56,
-      'sheetRow': 54, 'composer': 46, 'field': 44, 'icon': 22,
+      'iconButton': 44,
+      'button': 48,
+      'buttonSmall': 44,
+      'tab': 40,
+      'treeRow': 42,
+      'toolRow': 46,
+      'actionBar': 44,
+      'listRow': 56,
+      'sheetRow': 54,
+      'composer': 46,
+      'field': 44,
+      'icon': 22,
     },
     'space': {
-      'gutter': 16, 'gutterWide': 24, 'drawerFraction': 0.74, 'drawerMin': 290,
-      'drawerMax': 380, 'terminalFraction': 0.4,
+      'gutter': 16,
+      'gutterWide': 24,
+      'drawerFraction': 0.74,
+      'drawerMin': 290,
+      'drawerMax': 380,
+      'terminalFraction': 0.4,
     },
     'motion': {'fast': 120, 'base': 200, 'slow': 260},
     'editor': {
-      'fontSize': 14.5, 'fontHeight': 1.5, 'tabSize': 2, 'minFontSize': 10,
+      'fontSize': 14.5,
+      'fontHeight': 1.5,
+      'tabSize': 2,
+      'minFontSize': 10,
       'maxFontSize': 24,
     },
     'fonts': {'ui': 'CabinetGrotesk', 'mono': 'JetBrainsMono'},
@@ -35,7 +63,10 @@ class AppConfig extends ThemeExtension<AppConfig> {
   static const AppConfig defaults = AppConfig(fallback);
 
   /// Deep merge [over] on top of [base].
-  static Map<String, dynamic> merge(Map<String, dynamic> base, Map<String, dynamic> over) {
+  static Map<String, dynamic> merge(
+    Map<String, dynamic> base,
+    Map<String, dynamic> over,
+  ) {
     final out = Map<String, dynamic>.from(base);
     over.forEach((k, v) {
       final b = out[k];
@@ -92,6 +123,7 @@ extension AppConfigX on BuildContext {
   AppConfig get cfg => Theme.of(this).extension<AppConfig>()!;
   BorderRadius rad(String key) => cfg.br(key);
   double sz(String key) => cfg.size(key);
-  double get gutter =>
-      MediaQuery.sizeOf(this).width >= 600 ? cfg.space('gutterWide') : cfg.space('gutter');
+  double get gutter => MediaQuery.sizeOf(this).width >= 600
+      ? cfg.space('gutterWide')
+      : cfg.space('gutter');
 }

@@ -42,94 +42,121 @@ class EditorView extends StatelessWidget {
     final keyboard = m.viewInsets.bottom > 0;
     final termTab = s.settings.s('termPlacement') == 'tab';
     final showTerm = termTab && s.showTermTab && s.terms.isNotEmpty;
-    final previewable = tab != null && AppState.canPreview(tab.path) && !showTerm;
+    final previewable =
+        tab != null && AppState.canPreview(tab.path) && !showTerm;
     final isMd = tab != null && const {'md', 'markdown'}.contains(tab.ext);
     final dur = context.cfg.motion('base');
 
     return Padding(
       padding: EdgeInsets.only(bottom: m.viewInsets.bottom),
-      child: Column(children: [
-        // ---- header ----
-        Opacity(
-          opacity: (1 - drawerT * 1.6).clamp(0.0, 1.0).toDouble(),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(g - 4, m.padding.top + 8, g - 4, 8),
-            child: Row(children: [
-              RoundButton(
-                  icon: IconsaxPlusBroken.sidebar_left, onTap: onMenu, semanticLabel: 'Files'),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Pressable(
-                  scale: 0.99,
-                  onTap: () => showCommandPalette(context),
-                  builder: (_, _) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(tab?.name ?? 'TermCode',
+      child: Column(
+        children: [
+          // ---- header ----
+          Opacity(
+            opacity: (1 - drawerT * 1.6).clamp(0.0, 1.0).toDouble(),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(g - 4, m.padding.top + 8, g - 4, 8),
+              child: Row(
+                children: [
+                  RoundButton(
+                    icon: IconsaxPlusBroken.sidebar_left,
+                    onTap: onMenu,
+                    semanticLabel: 'Files',
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Pressable(
+                      scale: 0.99,
+                      onTap: () => showCommandPalette(context),
+                      builder: (_, _) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            tab?.name ?? 'TermCode',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: AppText.headerTitle.copyWith(color: c.ink)),
-                        Text(s.hasProject ? s.activeSubtitle : 'No folder open',
+                            style: AppText.headerTitle.copyWith(color: c.ink),
+                          ),
+                          Text(
+                            s.hasProject ? s.activeSubtitle : 'No folder open',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: AppText.small.copyWith(color: c.muted)),
-                      ]),
-                ),
+                            style: AppText.small.copyWith(color: c.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (previewable) ...[
+                    RoundButton(
+                      icon: isMd
+                          ? IconsaxPlusBroken.eye
+                          : IconsaxPlusBroken.play,
+                      onTap: () => openPreview(context, tab.path),
+                      semanticLabel: isMd ? 'Preview' : 'Run',
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  RoundButton(
+                    icon: IconsaxPlusBroken.sidebar_bottom,
+                    selected: s.termVisible,
+                    onTap: () => openTerminalFlow(context),
+                    semanticLabel: 'Terminal',
+                  ),
+                ],
               ),
-              if (previewable) ...[
-                RoundButton(
-                    icon: isMd ? IconsaxPlusBroken.eye : IconsaxPlusBroken.play,
-                    onTap: () => openPreview(context, tab.path),
-                    semanticLabel: isMd ? 'Preview' : 'Run'),
-                const SizedBox(width: 8),
-              ],
-              RoundButton(
-                  icon: IconsaxPlusBroken.sidebar_bottom,
-                  selected: s.termVisible,
-                  onTap: () => openTerminalFlow(context),
-                  semanticLabel: 'Terminal'),
-            ]),
+            ),
           ),
-        ),
-        if (s.tabs.isNotEmpty || (termTab && s.terms.isNotEmpty)) _TabBar(gutter: g),
-        // ---- editor ----
-        Expanded(
-          child: showTerm
-              ? const TerminalSurface()
-              : tab == null
-                  ? const _EmptyState()
-                  : tab.isMedia
-                      ? _MediaView(key: ValueKey('media|${tab.path}'), tab: tab)
-                      : _CodeArea(
-                          key: ValueKey('${tab.path}|${s.settings.b('folding')}|${s.settings.i('tabSize')}'),
-                          tab: tab),
-        ),
-        if (!termTab) const TerminalDrawer(),
-        // ---- footer: status slides away with the keyboard, keys away with the terminal ----
-        AnimatedSize(
-          duration: dur,
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: keyboard || showTerm
-              ? const SizedBox(width: double.infinity)
-              : Padding(
-                  padding: EdgeInsets.symmetric(horizontal: g),
-                  child: const SizedBox(height: 32, child: StatusRow()),
-                ),
-        ),
-        AnimatedSize(
-          duration: dur,
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: (s.termVisible || !s.settings.b('keyRow'))
-              ? SizedBox(width: double.infinity, height: keyboard ? 0 : m.padding.bottom + 8)
-              : Padding(
-                  padding: EdgeInsets.only(bottom: keyboard ? 6 : 10 + m.padding.bottom, top: 2),
-                  child: _ActionBar(tab: tab),
-                ),
-        ),
-      ]),
+          if (s.tabs.isNotEmpty || (termTab && s.terms.isNotEmpty))
+            _TabBar(gutter: g),
+          // ---- editor ----
+          Expanded(
+            child: showTerm
+                ? const TerminalSurface()
+                : tab == null
+                ? const _EmptyState()
+                : tab.isMedia
+                ? _MediaView(key: ValueKey('media|${tab.path}'), tab: tab)
+                : _CodeArea(
+                    key: ValueKey(
+                      '${tab.path}|${s.settings.b('folding')}|${s.settings.i('tabSize')}',
+                    ),
+                    tab: tab,
+                  ),
+          ),
+          if (!termTab) const TerminalDrawer(),
+          // ---- footer: status slides away with the keyboard, keys away with the terminal ----
+          AnimatedSize(
+            duration: dur,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: keyboard || showTerm
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: EdgeInsets.symmetric(horizontal: g),
+                    child: const SizedBox(height: 32, child: StatusRow()),
+                  ),
+          ),
+          AnimatedSize(
+            duration: dur,
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: (s.termVisible || !s.settings.b('keyRow'))
+                ? SizedBox(
+                    width: double.infinity,
+                    height: keyboard ? 0 : m.padding.bottom + 8,
+                  )
+                : Padding(
+                    padding: EdgeInsets.only(
+                      bottom: keyboard ? 6 : 10 + m.padding.bottom,
+                      top: 2,
+                    ),
+                    child: _ActionBar(tab: tab),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -162,14 +189,20 @@ class _TabBarState extends State<_TabBar> {
       if (showTerm) {
         final ctx = _termKey.currentContext;
         if (ctx != null) {
-          Scrollable.ensureVisible(ctx,
-              alignment: 0.5, duration: const Duration(milliseconds: 220));
+          Scrollable.ensureVisible(
+            ctx,
+            alignment: 0.5,
+            duration: const Duration(milliseconds: 220),
+          );
         }
       } else if (app.activeIndex >= 0 && app.activeIndex < _keys.length) {
         final ctx = _keys[app.activeIndex].currentContext;
         if (ctx != null) {
-          Scrollable.ensureVisible(ctx,
-              alignment: 0.5, duration: const Duration(milliseconds: 220));
+          Scrollable.ensureVisible(
+            ctx,
+            alignment: 0.5,
+            duration: const Duration(milliseconds: 220),
+          );
         }
       }
     });
@@ -188,26 +221,37 @@ class _TabBarState extends State<_TabBar> {
       height: context.sz('tab') + 8,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: EdgeInsets.symmetric(horizontal: widget.gutter - 4, vertical: 4),
+        padding: EdgeInsets.symmetric(
+          horizontal: widget.gutter - 4,
+          vertical: 4,
+        ),
         children: [
           for (var i = 0; i < s.tabs.length; i++)
-            KeyedSubtree(key: _keys[i], child: _TabPill(index: i)),
+            KeyedSubtree(
+              key: _keys[i],
+              child: _TabPill(index: i),
+            ),
           // terminal sessions live as pills in the same strip, like open files
           if (termTab)
             for (var i = 0; i < s.terms.length; i++)
               KeyedSubtree(
-                  key: i == s.activeTerm ? _termKey : null, child: _TermPill(index: i)),
+                key: i == s.activeTerm ? _termKey : null,
+                child: _TermPill(index: i),
+              ),
           Pressable(
             scale: 0.92,
             semanticLabel: 'New file',
             onTap: () {
-              final dir = s.active != null ? s.active!.path.substring(0, s.active!.path.lastIndexOf('/')) : s.root;
+              final dir = s.active != null
+                  ? s.active!.path.substring(0, s.active!.path.lastIndexOf('/'))
+                  : s.root;
               if (dir != null) newFileFlow(context, dir.isEmpty ? '/' : dir);
             },
             builder: (_, _) => SizedBox(
-                width: context.sz('tab'),
-                height: context.sz('tab'),
-                child: Icon(IconsaxPlusBroken.add, size: 22, color: c.ink)),
+              width: context.sz('tab'),
+              height: context.sz('tab'),
+              child: Icon(IconsaxPlusBroken.add, size: 22, color: c.ink),
+            ),
           ),
         ],
       ),
@@ -239,25 +283,42 @@ class _TermPill extends StatelessWidget {
           decoration: BoxDecoration(
             color: active ? c.surface : Colors.transparent,
             borderRadius: context.rad('tab'),
-            border: Border.all(color: active ? c.border : Colors.transparent, width: 0.8),
+            border: Border.all(
+              color: active ? c.border : Colors.transparent,
+              width: 0.8,
+            ),
           ),
-          child: Row(children: [
-            Icon(IconsaxPlusBroken.command_square,
-                size: 18, color: t.alive ? (active ? c.ink : c.muted) : c.hint),
-            const SizedBox(width: 9),
-            Text('${t.label} ${t.title}',
-                style: AppText.bodyMedium.copyWith(color: active ? c.ink : c.muted, fontSize: 16)),
-            if (active)
-              Pressable(
-                scale: 0.9,
-                semanticLabel: 'Close terminal',
-                onTap: () => s.closeTerminalTab(index),
-                builder: (_, _) => Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Icon(IconsaxPlusBroken.close_circle, size: 19, color: c.muted),
+          child: Row(
+            children: [
+              Icon(
+                IconsaxPlusBroken.command_square,
+                size: 18,
+                color: t.alive ? (active ? c.ink : c.muted) : c.hint,
+              ),
+              const SizedBox(width: 9),
+              Text(
+                '${t.label} ${t.title}',
+                style: AppText.bodyMedium.copyWith(
+                  color: active ? c.ink : c.muted,
+                  fontSize: 16,
                 ),
               ),
-          ]),
+              if (active)
+                Pressable(
+                  scale: 0.9,
+                  semanticLabel: 'Close terminal',
+                  onTap: () => s.closeTerminalTab(index),
+                  builder: (_, _) => Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Icon(
+                      IconsaxPlusBroken.close_circle,
+                      size: 19,
+                      color: c.muted,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -270,34 +331,50 @@ class _TabPill extends StatelessWidget {
 
   void _menu(BuildContext context, AppState s) {
     final tab = s.tabs[index];
-    showAppSheet<void>(context, builder: (ctx) {
-      void run(VoidCallback f) {
-        Navigator.pop(ctx);
-        f();
-      }
+    showAppSheet<void>(
+      context,
+      builder: (ctx) {
+        void run(VoidCallback f) {
+          Navigator.pop(ctx);
+          f();
+        }
 
-      return SheetList(children: [
-        SheetLabel(tab.name),
-        SheetItem(
-            icon: IconsaxPlusBroken.save_2,
-            label: 'Save',
-            onTap: () => run(() => guard(context, () => s.saveTab(tab)))),
-        SheetItem(icon: IconsaxPlusBroken.close_circle, label: 'Close', onTap: () => run(() => closeTabFlow(context, index))),
-        SheetItem(
-            icon: IconsaxPlusBroken.close_square,
-            label: 'Close others',
-            disabled: s.tabs.length < 2,
-            onTap: () => run(() => s.closeOthers(index))),
-        SheetItem(icon: IconsaxPlusBroken.trash, label: 'Close all', onTap: () => run(s.closeAllTabs)),
-        SheetItem(
-            icon: IconsaxPlusBroken.link_2,
-            label: 'Copy path',
-            onTap: () => run(() {
-                  Clipboard.setData(ClipboardData(text: tab.path));
-                  showToast(context, 'Path copied');
-                })),
-      ]);
-    });
+        return SheetList(
+          children: [
+            SheetLabel(tab.name),
+            SheetItem(
+              icon: IconsaxPlusBroken.save_2,
+              label: 'Save',
+              onTap: () => run(() => guard(context, () => s.saveTab(tab))),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.close_circle,
+              label: 'Close',
+              onTap: () => run(() => closeTabFlow(context, index)),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.close_square,
+              label: 'Close others',
+              disabled: s.tabs.length < 2,
+              onTap: () => run(() => s.closeOthers(index)),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.trash,
+              label: 'Close all',
+              onTap: () => run(s.closeAllTabs),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.link_2,
+              label: 'Copy path',
+              onTap: () => run(() {
+                Clipboard.setData(ClipboardData(text: tab.path));
+                showToast(context, 'Path copied');
+              }),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   @override
@@ -319,30 +396,49 @@ class _TabPill extends StatelessWidget {
           decoration: BoxDecoration(
             color: active ? c.surface : Colors.transparent,
             borderRadius: context.rad('tab'),
-            border: Border.all(color: active ? c.border : Colors.transparent, width: 0.8),
+            border: Border.all(
+              color: active ? c.border : Colors.transparent,
+              width: 0.8,
+            ),
           ),
-          child: Row(children: [
-            FsIcon(isDir: false, ext: tab.ext, size: 19),
-            const SizedBox(width: 9),
-            Text(tab.name, style: AppText.bodyMedium.copyWith(color: active ? c.ink : c.muted, fontSize: 16)),
-            if (tab.dirty) ...[
-              const SizedBox(width: 8),
-              Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(color: c.ink.fade(0.55), borderRadius: BorderRadius.circular(2))),
-            ],
-            if (active)
-              Pressable(
-                scale: 0.9,
-                semanticLabel: 'Close tab',
-                onTap: () => closeTabFlow(context, index),
-                builder: (_, _) => Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Icon(IconsaxPlusBroken.close_circle, size: 19, color: c.muted),
+          child: Row(
+            children: [
+              FsIcon(isDir: false, ext: tab.ext, size: 19),
+              const SizedBox(width: 9),
+              Text(
+                tab.name,
+                style: AppText.bodyMedium.copyWith(
+                  color: active ? c.ink : c.muted,
+                  fontSize: 16,
                 ),
               ),
-          ]),
+              if (tab.dirty) ...[
+                const SizedBox(width: 8),
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: c.ink.fade(0.55),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ],
+              if (active)
+                Pressable(
+                  scale: 0.9,
+                  semanticLabel: 'Close tab',
+                  onTap: () => closeTabFlow(context, index),
+                  builder: (_, _) => Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Icon(
+                      IconsaxPlusBroken.close_circle,
+                      size: 19,
+                      color: c.muted,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -384,7 +480,6 @@ class _CodeAreaState extends State<_CodeArea> {
     final lang = langForName(tab.name);
     final folding = st.b('folding');
     final lineNumbers = st.b('lineNumbers');
-
     final editor = CodeEditor(
       controller: tab.controller,
       findController: _find,
@@ -392,7 +487,9 @@ class _CodeAreaState extends State<_CodeArea> {
           FindPanel(controller: controller, readOnly: readOnly),
       wordWrap: st.b('wordWrap'),
       autocompleteSymbols: st.b('autoClose'),
-      chunkAnalyzer: folding ? const DefaultCodeChunkAnalyzer() : const NonCodeChunkAnalyzer(),
+      chunkAnalyzer: folding
+          ? const DefaultCodeChunkAnalyzer()
+          : const NonCodeChunkAnalyzer(),
       commentFormatter: lang.comment.isEmpty
           ? null
           : DefaultCodeCommentFormatter(singleLinePrefix: lang.comment),
@@ -412,7 +509,8 @@ class _CodeAreaState extends State<_CodeArea> {
         codeTheme: highlightThemeFor(lang, c),
       ),
       indicatorBuilder: (lineNumbers || folding)
-          ? (context, editing, chunk, notifier) => Row(children: [
+          ? (context, editing, chunk, notifier) => Row(
+              children: [
                 if (lineNumbers)
                   Padding(
                     padding: EdgeInsets.only(left: 12, right: folding ? 4 : 12),
@@ -423,41 +521,105 @@ class _CodeAreaState extends State<_CodeArea> {
                     ),
                   ),
                 if (folding)
-                  DefaultCodeChunkIndicator(width: 18, controller: chunk, notifier: notifier),
-              ])
+                  DefaultCodeChunkIndicator(
+                    width: 18,
+                    controller: chunk,
+                    notifier: notifier,
+                  ),
+              ],
+            )
           : null,
       // slim mobile-style scrollbars (Acode-like): 3 px thumbs that fade in
       // while scrolling, instead of the long always-on desktop bars
       scrollbarBuilder: (context, child, details) => _EditorScrollbar(
-          controller: details.controller,
-          horizontal: details.direction == AxisDirection.right,
-          child: child),
+        controller: details.controller,
+        horizontal: details.direction == AxisDirection.right,
+        child: child,
+      ),
       toolbarController: MobileSelectionToolbarController(
-        builder: ({
-          required context,
-          required anchors,
-          required controller,
-          required onDismiss,
-          required onRefresh,
-        }) =>
-            _SelectionToolbar(
-                anchors: anchors, controller: controller, onDismiss: onDismiss, lang: lang),
+        builder:
+            ({
+              required context,
+              required anchors,
+              required controller,
+              required onDismiss,
+              required onRefresh,
+            }) => _SelectionToolbar(
+              anchors: anchors,
+              controller: controller,
+              onDismiss: onDismiss,
+              lang: lang,
+            ),
       ),
     );
 
     if (st.b('autocomplete') && lang.mode != null) {
-      return CodeAutocomplete(
-        viewBuilder: (context, notifier, onSelected) =>
-            _PromptList(notifier: notifier, onSelected: onSelected),
-        promptsBuilder: DefaultCodeAutocompletePromptsBuilder(
-          language: lang.mode,
-          keywordPrompts: promptsFor(lang),
-          relatedPrompts: relatedFor(lang),
+      return EditorPinchZoom(
+        child: CodeAutocomplete(
+          viewBuilder: (context, notifier, onSelected) =>
+              _PromptList(notifier: notifier, onSelected: onSelected),
+          promptsBuilder: DefaultCodeAutocompletePromptsBuilder(
+            language: lang.mode,
+            keywordPrompts: promptsFor(lang),
+            relatedPrompts: relatedFor(lang),
+          ),
+          child: editor,
         ),
-        child: editor,
       );
     }
-    return editor;
+    return EditorPinchZoom(child: editor);
+  }
+}
+
+/// Pinch to zoom the code font (10–24 pt, the same range as the setting).
+/// Uses a raw pointer listener — it never enters the gesture arena, so the
+/// editor keeps its taps, drags and selections untouched; only a real
+/// two-finger pinch is interpreted.
+class EditorPinchZoom extends StatefulWidget {
+  const EditorPinchZoom({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<EditorPinchZoom> createState() => _EditorPinchZoomState();
+}
+
+class _EditorPinchZoomState extends State<EditorPinchZoom> {
+  final Map<int, Offset> _pts = {};
+  double? _startDist;
+  double _startFont = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) => _pts[e.pointer] = e.position,
+      onPointerUp: (e) => _pts.remove(e.pointer),
+      onPointerCancel: (e) => _pts.remove(e.pointer),
+      onPointerMove: _onMove,
+      child: widget.child,
+    );
+  }
+
+  void _onMove(PointerEvent e) {
+    _pts[e.pointer] = e.position;
+    if (_pts.length != 2) {
+      _startDist = null;
+      return;
+    }
+    final a = _pts.values.elementAt(0);
+    final b = _pts.values.elementAt(1);
+    final d = (a - b).distance;
+    if (d < 18) return; // fingers on top of each other: noise
+    final base = _startDist;
+    final app = AppScope.read(context);
+    final font = app.settings.d('fontSize');
+    if (base == null || base < 18) {
+      _startDist = d;
+      _startFont = font;
+      return;
+    }
+    final zoomed = (_startFont * d / base).clamp(10.0, 24.0).toDouble();
+    if ((zoomed - font).abs() >= 0.1) app.setSetting('fontSize', zoomed);
   }
 }
 
@@ -469,8 +631,10 @@ class _PromptList extends StatefulWidget implements PreferredSizeWidget {
   static const double item = 38;
 
   @override
-  Size get preferredSize =>
-      Size(240, (item * notifier.value.prompts.length).clamp(0, 190).toDouble() + 2);
+  Size get preferredSize => Size(
+    240,
+    (item * notifier.value.prompts.length).clamp(0, 190).toDouble() + 2,
+  );
 
   @override
   State<_PromptList> createState() => _PromptListState();
@@ -509,7 +673,9 @@ class _PromptListState extends State<_PromptList> {
             color: c.surface,
             borderRadius: context.rad('smallCard'),
             border: Border.all(color: c.border),
-            boxShadow: const [BoxShadow(color: Color(0x22000000), blurRadius: 12)],
+            boxShadow: const [
+              BoxShadow(color: Color(0x22000000), blurRadius: 12),
+            ],
           ),
           clipBehavior: Clip.antiAlias,
           child: ListView.builder(
@@ -522,19 +688,23 @@ class _PromptListState extends State<_PromptList> {
               final on = i == v.index;
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => widget.onSelected(v.copyWith(index: i).autocomplete),
+                onTap: () =>
+                    widget.onSelected(v.copyWith(index: i).autocomplete),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   alignment: Alignment.centerLeft,
                   color: on ? c.neutralActive : Colors.transparent,
-                  child: Text(p.word,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontFamily: AppText.mono,
-                          fontSize: 14,
-                          color: c.ink,
-                          fontWeight: on ? FontWeight.w500 : FontWeight.w400)),
+                  child: Text(
+                    p.word,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppText.mono,
+                      fontSize: 14,
+                      color: c.ink,
+                      fontWeight: on ? FontWeight.w500 : FontWeight.w400,
+                    ),
+                  ),
                 ),
               );
             },
@@ -560,7 +730,8 @@ class _SelectionToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    Widget btn(IconData icon, VoidCallback fn, {bool rotate = false}) => GestureDetector(
+    Widget btn(IconData icon, VoidCallback fn, {bool rotate = false}) =>
+        GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: fn,
           child: SizedBox(
@@ -568,7 +739,9 @@ class _SelectionToolbar extends StatelessWidget {
             height: 44,
             child: Center(
               child: RotatedBox(
-                  quarterTurns: rotate ? 1 : 0, child: Icon(icon, size: 21, color: c.btnFg)),
+                quarterTurns: rotate ? 1 : 0,
+                child: Icon(icon, size: 21, color: c.btnFg),
+              ),
             ),
           ),
         );
@@ -576,7 +749,10 @@ class _SelectionToolbar extends StatelessWidget {
       anchorAbove: anchors.primaryAnchor,
       anchorBelow: anchors.secondaryAnchor ?? anchors.primaryAnchor,
       toolbarBuilder: (context, child) => Container(
-        decoration: BoxDecoration(color: c.btnBg, borderRadius: context.rad('toolbar')),
+        decoration: BoxDecoration(
+          color: c.btnBg,
+          borderRadius: context.rad('toolbar'),
+        ),
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: child,
       ),
@@ -595,10 +771,11 @@ class _SelectionToolbar extends StatelessWidget {
         }),
         btn(IconsaxPlusBroken.menu_1, controller.selectAll),
         Container(
-            width: 1,
-            height: 22,
-            margin: const EdgeInsets.symmetric(vertical: 11),
-            color: c.btnFg.fade(0.25)),
+          width: 1,
+          height: 22,
+          margin: const EdgeInsets.symmetric(vertical: 11),
+          color: c.btnFg.fade(0.25),
+        ),
         btn(IconsaxPlusBroken.more, () => _more(context), rotate: true),
       ],
     );
@@ -606,50 +783,65 @@ class _SelectionToolbar extends StatelessWidget {
 
   void _more(BuildContext context) {
     onDismiss();
-    showAppSheet<void>(context, builder: (ctx) {
-      void run(VoidCallback fn) {
-        Navigator.pop(ctx);
-        fn();
-      }
+    showAppSheet<void>(
+      context,
+      builder: (ctx) {
+        void run(VoidCallback fn) {
+          Navigator.pop(ctx);
+          fn();
+        }
 
-      return SheetList(children: [
-        const SheetLabel('Selection'),
-        SheetItem(
-            icon: IconsaxPlusBroken.hashtag,
-            label: 'Toggle line comment',
-            disabled: lang.comment.isEmpty,
-            onTap: () => run(() => toggleComment(controller, lang.comment))),
-        SheetItem(
-            icon: IconsaxPlusBroken.textalign_left,
-            label: 'Select line',
-            onTap: () => run(() => controller.selectLine(controller.selection.extentIndex))),
-        SheetItem(
-            icon: IconsaxPlusBroken.document_copy,
-            label: 'Duplicate line',
-            onTap: () => run(() => duplicateLines(controller))),
-        SheetItem(
-            icon: IconsaxPlusBroken.arrow_up_2,
-            label: 'Move line up',
-            onTap: () => run(controller.moveSelectionLinesUp)),
-        SheetItem(
-            icon: IconsaxPlusBroken.arrow_down_1,
-            label: 'Move line down',
-            onTap: () => run(controller.moveSelectionLinesDown)),
-        SheetItem(
-            icon: IconsaxPlusBroken.arrow_right_3,
-            label: 'Indent',
-            onTap: () => run(controller.applyIndent)),
-        SheetItem(
-            icon: IconsaxPlusBroken.arrow_left_2,
-            label: 'Outdent',
-            onTap: () => run(controller.applyOutdent)),
-        SheetItem(
-            icon: IconsaxPlusBroken.trash,
-            label: 'Delete lines',
-            danger: true,
-            onTap: () => run(controller.deleteSelectionLines)),
-      ]);
-    });
+        return SheetList(
+          children: [
+            const SheetLabel('Selection'),
+            SheetItem(
+              icon: IconsaxPlusBroken.hashtag,
+              label: 'Toggle line comment',
+              disabled: lang.comment.isEmpty,
+              onTap: () => run(() => toggleComment(controller, lang.comment)),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.textalign_left,
+              label: 'Select line',
+              onTap: () => run(
+                () => controller.selectLine(controller.selection.extentIndex),
+              ),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.document_copy,
+              label: 'Duplicate line',
+              onTap: () => run(() => duplicateLines(controller)),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.arrow_up_2,
+              label: 'Move line up',
+              onTap: () => run(controller.moveSelectionLinesUp),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.arrow_down_1,
+              label: 'Move line down',
+              onTap: () => run(controller.moveSelectionLinesDown),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.arrow_right_3,
+              label: 'Indent',
+              onTap: () => run(controller.applyIndent),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.arrow_left_2,
+              label: 'Outdent',
+              onTap: () => run(controller.applyOutdent),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.trash,
+              label: 'Delete lines',
+              danger: true,
+              onTap: () => run(controller.deleteSelectionLines),
+            ),
+          ],
+        );
+      },
+    );
   }
 }
 
@@ -660,27 +852,45 @@ class _EmptyState extends StatelessWidget {
     final c = context.c;
     final s = AppScope.of(context);
     return Center(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(IconsaxPlusBroken.document_text, size: 52, color: c.hint),
-        const SizedBox(height: 14),
-        Text('No file open', style: AppText.bodyMedium.copyWith(color: c.ink)),
-        const SizedBox(height: 4),
-        Text(s.hasProject ? 'Pick a file from the sidebar' : 'Open a folder to begin',
-            style: AppText.small.copyWith(color: c.muted)),
-        const SizedBox(height: 18),
-        TextActionButton(
-          label: s.hasProject ? 'Quick open' : 'Open folder',
-          icon: s.hasProject ? IconsaxPlusBroken.search_status : IconsaxPlusBroken.folder_open,
-          onTap: () => s.hasProject ? showQuickOpen(context) : openFolderFlow(context),
-        ),
-      ]),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(IconsaxPlusBroken.document_text, size: 52, color: c.hint),
+          const SizedBox(height: 14),
+          Text(
+            'No file open',
+            style: AppText.bodyMedium.copyWith(color: c.ink),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            s.hasProject
+                ? 'Pick a file from the sidebar'
+                : 'Open a folder to begin',
+            style: AppText.small.copyWith(color: c.muted),
+          ),
+          const SizedBox(height: 18),
+          TextActionButton(
+            label: s.hasProject ? 'Quick open' : 'Open folder',
+            icon: s.hasProject
+                ? IconsaxPlusBroken.search_status
+                : IconsaxPlusBroken.folder_open,
+            onTap: () =>
+                s.hasProject ? showQuickOpen(context) : openFolderFlow(context),
+          ),
+        ],
+      ),
     );
   }
 }
 
 /// Bordered label button (design.md §6.3, squared).
 class TextActionButton extends StatelessWidget {
-  const TextActionButton({super.key, required this.label, required this.onTap, this.icon});
+  const TextActionButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.icon,
+  });
   final String label;
   final VoidCallback onTap;
   final IconData? icon;
@@ -699,10 +909,19 @@ class TextActionButton extends StatelessWidget {
           borderRadius: context.rad('button'),
           border: Border.all(color: c.border, width: 0.8),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[Icon(icon, size: 20, color: c.ink), const SizedBox(width: 8)],
-          Text(label, style: AppText.buttonSm.copyWith(fontSize: 16, color: c.ink)),
-        ]),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 20, color: c.ink),
+              const SizedBox(width: 8),
+            ],
+            Text(
+              label,
+              style: AppText.buttonSm.copyWith(fontSize: 16, color: c.ink),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -722,53 +941,65 @@ class _ActionBar extends StatelessWidget {
     final h = context.sz('actionBar');
 
     Widget btn(IconData icon, VoidCallback? fn, {String? label}) => Padding(
-          padding: const EdgeInsets.only(right: 6),
-          child: Pressable(
-            scale: 0.92,
-            semanticLabel: label,
-            onTap: fn,
-            builder: (_, pressed) => AnimatedContainer(
-              duration: context.cfg.motion('fast'),
-              width: h,
-              height: h,
-              decoration: BoxDecoration(
-                color: pressed ? c.neutralActive : c.neutral,
-                borderRadius: context.rad('iconButton'),
-              ),
-              child: Icon(icon, size: context.sz('icon'), color: fn == null ? c.hint : c.ink),
-            ),
+      padding: const EdgeInsets.only(right: 6),
+      child: Pressable(
+        scale: 0.92,
+        semanticLabel: label,
+        onTap: fn,
+        builder: (_, pressed) => AnimatedContainer(
+          duration: context.cfg.motion('fast'),
+          width: h,
+          height: h,
+          decoration: BoxDecoration(
+            color: pressed ? c.neutralActive : c.neutral,
+            borderRadius: context.rad('iconButton'),
           ),
-        );
+          child: Icon(
+            icon,
+            size: context.sz('icon'),
+            color: fn == null ? c.hint : c.ink,
+          ),
+        ),
+      ),
+    );
     Widget sym(String text, VoidCallback? fn) => Padding(
-          padding: const EdgeInsets.only(right: 6),
-          child: Pressable(
-            scale: 0.92,
-            onTap: fn,
-            builder: (_, pressed) => Container(
-              width: 38,
-              height: h,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: pressed ? c.neutralActive : c.surface,
-                borderRadius: context.rad('iconButton'),
-                border: Border.all(color: c.border, width: 0.8),
-              ),
-              child: Text(text,
-                  style: TextStyle(
-                      fontFamily: AppText.mono,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w500,
-                      color: fn == null ? c.hint : c.ink)),
+      padding: const EdgeInsets.only(right: 6),
+      child: Pressable(
+        scale: 0.92,
+        onTap: fn,
+        builder: (_, pressed) => Container(
+          width: 38,
+          height: h,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: pressed ? c.neutralActive : c.surface,
+            borderRadius: context.rad('iconButton'),
+            border: Border.all(color: c.border, width: 0.8),
+          ),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontFamily: AppText.mono,
+              fontSize: 16,
+              fontWeight: FontWeight.w500,
+              color: fn == null ? c.hint : c.ink,
             ),
           ),
-        );
+        ),
+      ),
+    );
     Widget gap() => Container(
-        width: 1, height: 22, margin: const EdgeInsets.only(right: 8, left: 2, top: 11), color: c.divider);
+      width: 1,
+      height: 22,
+      margin: const EdgeInsets.only(right: 8, left: 2, top: 11),
+      color: c.divider,
+    );
 
     List<Widget> bar(EditorTab? t) {
       final ctl = t?.controller;
       void lineOp(void Function() op) {
-        if (ctl!.selection.isCollapsed) ctl.selectLine(ctl.selection.extentIndex);
+        if (ctl!.selection.isCollapsed)
+          ctl.selectLine(ctl.selection.extentIndex);
         op();
       }
 
@@ -779,36 +1010,103 @@ class _ActionBar extends StatelessWidget {
 
       final lang = t == null ? null : langForName(t.name);
       return [
-        btn(IconsaxPlusBroken.undo, ctl != null && ctl.canUndo ? ctl.undo : null, label: 'Undo'),
-        btn(IconsaxPlusBroken.redo, ctl != null && ctl.canRedo ? ctl.redo : null, label: 'Redo'),
+        btn(
+          IconsaxPlusBroken.undo,
+          ctl != null && ctl.canUndo ? ctl.undo : null,
+          label: 'Undo',
+        ),
+        btn(
+          IconsaxPlusBroken.redo,
+          ctl != null && ctl.canRedo ? ctl.redo : null,
+          label: 'Redo',
+        ),
         gap(),
-        btn(IconsaxPlusBroken.copy, ctl == null ? null : () => lineOp(ctl.copy), label: 'Copy'),
-        btn(IconsaxPlusBroken.scissor, ctl == null ? null : () => lineOp(ctl.cut), label: 'Cut'),
+        btn(
+          IconsaxPlusBroken.copy,
+          ctl == null ? null : () => lineOp(ctl.copy),
+          label: 'Copy',
+        ),
+        btn(
+          IconsaxPlusBroken.scissor,
+          ctl == null ? null : () => lineOp(ctl.cut),
+          label: 'Cut',
+        ),
         btn(IconsaxPlusBroken.clipboard_text, ctl?.paste, label: 'Paste'),
         btn(IconsaxPlusBroken.tick_square, ctl?.selectAll, label: 'Select all'),
         gap(),
-        btn(IconsaxPlusBroken.save_2, t == null
-            ? null
-            : () async {
-                final ok = await guard(context, () => s.saveTab(t));
-                if (ok && context.mounted) showToast(context, 'Saved ${t.name}');
-              }, label: 'Save'),
-        btn(IconsaxPlusBroken.search_normal_1, t == null ? null : () => findFlow(context), label: 'Find'),
-        btn(IconsaxPlusBroken.edit_2, t == null ? null : () => findFlow(context, replace: true), label: 'Replace'),
+        btn(
+          IconsaxPlusBroken.save_2,
+          t == null
+              ? null
+              : () async {
+                  final ok = await guard(context, () => s.saveTab(t));
+                  if (ok && context.mounted)
+                    showToast(context, 'Saved ${t.name}');
+                },
+          label: 'Save',
+        ),
+        btn(
+          IconsaxPlusBroken.search_normal_1,
+          t == null ? null : () => findFlow(context),
+          label: 'Find',
+        ),
+        btn(
+          IconsaxPlusBroken.edit_2,
+          t == null ? null : () => findFlow(context, replace: true),
+          label: 'Replace',
+        ),
         gap(),
-        btn(IconsaxPlusBroken.hashtag,
-            lang == null || lang.comment.isEmpty ? null : () => toggleComment(ctl!, lang.comment),
-            label: 'Comment'),
+        btn(
+          IconsaxPlusBroken.hashtag,
+          lang == null || lang.comment.isEmpty
+              ? null
+              : () => toggleComment(ctl!, lang.comment),
+          label: 'Comment',
+        ),
         btn(IconsaxPlusBroken.arrow_right_3, ctl?.applyIndent, label: 'Indent'),
-        btn(IconsaxPlusBroken.arrow_left_2, ctl?.applyOutdent, label: 'Outdent'),
-        btn(IconsaxPlusBroken.document_copy, ctl == null ? null : () => duplicateLines(ctl), label: 'Duplicate line'),
-        btn(IconsaxPlusBroken.arrow_up_2, ctl?.moveSelectionLinesUp, label: 'Move up'),
-        btn(IconsaxPlusBroken.arrow_down_1, ctl?.moveSelectionLinesDown, label: 'Move down'),
-        btn(IconsaxPlusBroken.trash, ctl?.deleteSelectionLines, label: 'Delete line'),
+        btn(
+          IconsaxPlusBroken.arrow_left_2,
+          ctl?.applyOutdent,
+          label: 'Outdent',
+        ),
+        btn(
+          IconsaxPlusBroken.document_copy,
+          ctl == null ? null : () => duplicateLines(ctl),
+          label: 'Duplicate line',
+        ),
+        btn(
+          IconsaxPlusBroken.arrow_up_2,
+          ctl?.moveSelectionLinesUp,
+          label: 'Move up',
+        ),
+        btn(
+          IconsaxPlusBroken.arrow_down_1,
+          ctl?.moveSelectionLinesDown,
+          label: 'Move down',
+        ),
+        btn(
+          IconsaxPlusBroken.trash,
+          ctl?.deleteSelectionLines,
+          label: 'Delete line',
+        ),
         gap(),
-        btn(IconsaxPlusBroken.textalign_left, t == null ? null : () => formatFlow(context), label: 'Re-indent'),
-        btn(IconsaxPlusBroken.arrow_swap, t == null ? null : () => goToLineFlow(context), label: 'Go to line'),
-        btn(IconsaxPlusBroken.add_square, ctl == null || lang == null ? null : () => showInsertSheet(context, ctl, lang), label: 'Snippets'),
+        btn(
+          IconsaxPlusBroken.textalign_left,
+          t == null ? null : () => formatFlow(context),
+          label: 'Re-indent',
+        ),
+        btn(
+          IconsaxPlusBroken.arrow_swap,
+          t == null ? null : () => goToLineFlow(context),
+          label: 'Go to line',
+        ),
+        btn(
+          IconsaxPlusBroken.add_square,
+          ctl == null || lang == null
+              ? null
+              : () => showInsertSheet(context, ctl, lang),
+          label: 'Snippets',
+        ),
         gap(),
         sym('{}', ctl == null ? null : () => put('{}', pair: true)),
         sym('()', ctl == null ? null : () => put('()', pair: true)),
@@ -816,7 +1114,37 @@ class _ActionBar extends StatelessWidget {
         sym('<>', ctl == null ? null : () => put('<>', pair: true)),
         sym('""', ctl == null ? null : () => put('""', pair: true)),
         sym("''", ctl == null ? null : () => put("''", pair: true)),
-        for (final x in [';', ':', '=', '.', ',', '/', r'\', '|', '&', '!', '?', '#', r'$', '_', '-', '+', '*', '%', '~', '^', '@', '{', '}', '(', ')', '[', ']', '<', '>'])
+        for (final x in [
+          ';',
+          ':',
+          '=',
+          '.',
+          ',',
+          '/',
+          r'\',
+          '|',
+          '&',
+          '!',
+          '?',
+          '#',
+          r'$',
+          '_',
+          '-',
+          '+',
+          '*',
+          '%',
+          '~',
+          '^',
+          '@',
+          '{',
+          '}',
+          '(',
+          ')',
+          '[',
+          ']',
+          '<',
+          '>',
+        ])
           sym(x, ctl == null ? null : () => put(x)),
       ];
     }
@@ -827,7 +1155,8 @@ class _ActionBar extends StatelessWidget {
           ? ListView(
               scrollDirection: Axis.horizontal,
               padding: EdgeInsets.symmetric(horizontal: context.gutter - 2),
-              children: bar(null))
+              children: bar(null),
+            )
           : AnimatedBuilder(
               animation: t.controller,
               builder: (context, _) => ListView(
@@ -841,61 +1170,101 @@ class _ActionBar extends StatelessWidget {
 }
 
 /// Symbols and per-language snippets.
-void showInsertSheet(BuildContext context, CodeLineEditingController ctl, Lang lang) {
+void showInsertSheet(
+  BuildContext context,
+  CodeLineEditingController ctl,
+  Lang lang,
+) {
   final c = context.c;
   final snippets = snippetsFor(lang);
-  showAppSheet<void>(context, builder: (ctx) {
-    void insert(String text) {
-      Navigator.pop(ctx);
-      ctl.replaceSelection(text);
-    }
+  showAppSheet<void>(
+    context,
+    builder: (ctx) {
+      void insert(String text) {
+        Navigator.pop(ctx);
+        ctl.replaceSelection(text);
+      }
 
-    Widget chip(String label, VoidCallback fn) => Pressable(
-          scale: 0.96,
-          onTap: fn,
-          builder: (_, pressed) => Container(
-            height: 42,
-            constraints: const BoxConstraints(minWidth: 56),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: pressed ? c.chipActive : c.chip,
-              borderRadius: context.rad('chip'),
-            ),
-            child: Text(label,
-                style: TextStyle(
-                    fontFamily: AppText.mono,
-                    fontSize: 15.5,
-                    color: c.ink,
-                    fontWeight: FontWeight.w500)),
+      Widget chip(String label, VoidCallback fn) => Pressable(
+        scale: 0.96,
+        onTap: fn,
+        builder: (_, pressed) => Container(
+          height: 42,
+          constraints: const BoxConstraints(minWidth: 56),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: pressed ? c.chipActive : c.chip,
+            borderRadius: context.rad('chip'),
           ),
-        );
-
-    return SheetList(children: [
-      SheetLabel('${lang.label} snippets'),
-      if (snippets.isEmpty)
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: Text('No snippets for this language yet.', style: AppText.small.copyWith(color: c.muted)),
-        )
-      else
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final (name, body) in snippets) chip(name, () => insert(body)),
-          ]),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontFamily: AppText.mono,
+              fontSize: 15.5,
+              color: c.ink,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ),
-      const SizedBox(height: 20),
-      const SheetLabel('Symbols'),
-      Align(
-        alignment: Alignment.centerLeft,
-        child: Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final sym in ['=>', '->', '&&', '||', '!=', '==', '<=', '>=', '//', '/*', '*/', '</', '/>', '::', '...'])
-            chip(sym, () => insert(sym)),
-        ]),
-      ),
-    ]);
-  });
+      );
+
+      return SheetList(
+        children: [
+          SheetLabel('${lang.label} snippets'),
+          if (snippets.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(
+                'No snippets for this language yet.',
+                style: AppText.small.copyWith(color: c.muted),
+              ),
+            )
+          else
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final (name, body) in snippets)
+                    chip(name, () => insert(body)),
+                ],
+              ),
+            ),
+          const SizedBox(height: 20),
+          const SheetLabel('Symbols'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final sym in [
+                  '=>',
+                  '->',
+                  '&&',
+                  '||',
+                  '!=',
+                  '==',
+                  '<=',
+                  '>=',
+                  '//',
+                  '/*',
+                  '*/',
+                  '</',
+                  '/>',
+                  '::',
+                  '...',
+                ])
+                  chip(sym, () => insert(sym)),
+              ],
+            ),
+          ),
+        ],
+      );
+    },
+  );
 }
 
 // --------------------------------------------------------------- scrollbars
@@ -904,7 +1273,11 @@ void showInsertSheet(BuildContext context, CodeLineEditingController ctl, Lang l
 /// appears while scrolling and fades out — like mobile editors (Acode),
 /// not the long always-on desktop bar.
 class _EditorScrollbar extends StatelessWidget {
-  const _EditorScrollbar({required this.controller, required this.horizontal, required this.child});
+  const _EditorScrollbar({
+    required this.controller,
+    required this.horizontal,
+    required this.child,
+  });
   final ScrollController? controller;
   final bool horizontal;
   final Widget child;
@@ -919,8 +1292,12 @@ class _EditorScrollbar extends StatelessWidget {
       radius: const Radius.circular(4),
       thumbColor: c.ink.fade(0.4),
       minThumbLength: 36,
-      padding: horizontal ? const EdgeInsets.only(bottom: 2) : const EdgeInsets.only(right: 2),
-      scrollbarOrientation: horizontal ? ScrollbarOrientation.bottom : ScrollbarOrientation.right,
+      padding: horizontal
+          ? const EdgeInsets.only(bottom: 2)
+          : const EdgeInsets.only(right: 2),
+      scrollbarOrientation: horizontal
+          ? ScrollbarOrientation.bottom
+          : ScrollbarOrientation.right,
       child: child,
     );
   }
@@ -1023,92 +1400,110 @@ class _MediaViewState extends State<_MediaView> {
     final c = context.c;
     if (_loading) {
       return Center(
-          child: Text('Loading ${widget.tab.name}…',
-              style: AppText.small.copyWith(color: c.muted)));
+        child: Text(
+          'Loading ${widget.tab.name}…',
+          style: AppText.small.copyWith(color: c.muted),
+        ),
+      );
     }
     if (_error != null) {
       return Center(
-          child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: Text('Could not open ${widget.tab.name}: $_error',
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Text(
+            'Could not open ${widget.tab.name}: $_error',
             textAlign: TextAlign.center,
-            style: AppText.small.copyWith(color: c.danger)),
-      ));
+            style: AppText.small.copyWith(color: c.danger),
+          ),
+        ),
+      );
     }
     if (!_isVideo) {
       final local = AppScope.read(context).fs is LocalFileService;
       final image = local
-          ? Image.file(File(widget.tab.path),
-              fit: BoxFit.contain, errorBuilder: (_, _, _) => _broken(c))
+          ? Image.file(
+              File(widget.tab.path),
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => _broken(c),
+            )
           : (_bytes == null
-              ? _broken(c)
-              : Image.memory(_bytes!,
-                  fit: BoxFit.contain, errorBuilder: (_, _, _) => _broken(c)));
+                ? _broken(c)
+                : Image.memory(
+                    _bytes!,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => _broken(c),
+                  ));
       return Container(
         color: Colors.black,
-        child: InteractiveViewer(
-          maxScale: 8,
-          child: Center(child: image),
-        ),
+        child: InteractiveViewer(maxScale: 8, child: Center(child: image)),
       );
     }
     final video = _video;
     if (video == null) return _broken(c);
     return Container(
       color: Colors.black,
-      child: Column(children: [
-        Expanded(
-          child: Center(
-            child: AspectRatio(
-              aspectRatio: video.value.aspectRatio,
-              child: VideoPlayer(video),
+      child: Column(
+        children: [
+          Expanded(
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: video.value.aspectRatio,
+                child: VideoPlayer(video),
+              ),
             ),
           ),
-        ),
-        Container(
-          height: 52,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          color: Colors.black54,
-          child: Row(children: [
-            Pressable(
-              scale: 0.9,
-              semanticLabel: video.value.isPlaying ? 'Pause' : 'Play',
-              onTap: () => setState(() {
+          Container(
+            height: 52,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            color: Colors.black54,
+            child: Row(
+              children: [
+                Pressable(
+                  scale: 0.9,
+                  semanticLabel: video.value.isPlaying ? 'Pause' : 'Play',
+                  onTap: () => setState(() {
                     video.value.isPlaying ? video.pause() : video.play();
                   }),
-              builder: (_, _) => Icon(
-                video.value.isPlaying
-                    ? IconsaxPlusBroken.pause
-                    : IconsaxPlusBroken.play,
-                size: 26,
-                color: Colors.white,
-              ),
+                  builder: (_, _) => Icon(
+                    video.value.isPlaying
+                        ? IconsaxPlusBroken.pause
+                        : IconsaxPlusBroken.play,
+                    size: 26,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: VideoProgressIndicator(
+                    video,
+                    allowScrubbing: true,
+                    colors: const VideoProgressColors(
+                      playedColor: Color(0xFF34A853),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Text(
+                  _fmt(video.value.position),
+                  style: AppText.caption.copyWith(
+                    color: Colors.white70,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: VideoProgressIndicator(
-                video,
-                allowScrubbing: true,
-                colors: const VideoProgressColors(
-                    playedColor: Color(0xFF34A853)),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Text(
-              _fmt(video.value.position),
-              style: AppText.caption
-                  .copyWith(color: Colors.white70, fontSize: 11),
-            ),
-          ]),
-        ),
-      ]),
+          ),
+        ],
+      ),
     );
   }
 
   Widget _broken(AppColors c) => Center(
-        child: Text('Could not display this file.',
-            style: AppText.small.copyWith(color: c.muted)),
-      );
+    child: Text(
+      'Could not display this file.',
+      style: AppText.small.copyWith(color: c.muted),
+    ),
+  );
 
   static String _fmt(Duration d) =>
       '${d.inMinutes.remainder(60).toString().padLeft(2, '0')}'

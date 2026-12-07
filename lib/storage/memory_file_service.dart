@@ -30,9 +30,15 @@ class MemoryFileService implements FileService {
     _dir('/demo/hello_app/lib');
     _dir('/demo/hello_app/docs');
     _file('/demo/hello_app/lib/main.dart', _main);
-    _file('/demo/hello_app/lib/util.dart', 'String shout(String s) => s.toUpperCase();\n');
+    _file(
+      '/demo/hello_app/lib/util.dart',
+      'String shout(String s) => s.toUpperCase();\n',
+    );
     _file('/demo/hello_app/pubspec.yaml', 'name: hello_app\nversion: 1.0.0\n');
-    _file('/demo/hello_app/README.md', '# hello_app\n\nA demo project in memory.\n');
+    _file(
+      '/demo/hello_app/README.md',
+      '# hello_app\n\nA demo project in memory.\n',
+    );
     _file('/demo/hello_app/docs/notes.txt', 'Notes\n');
     _dir('/demo/Downloads');
     _file('/demo/Downloads/sample.json', '{\n  "hello": "world"\n}\n');
@@ -46,9 +52,18 @@ class MemoryFileService implements FileService {
     final prefix = path == '/' ? '/' : '$path/';
     final out = <FsEntry>[];
     _nodes.forEach((p, c) {
-      if (p.startsWith(prefix) && !p.substring(prefix.length).contains('/') && p != path) {
-        out.add(FsEntry(
-            path: p, name: baseName(p), isDir: c == null, size: c?.length, modified: DateTime.now()));
+      if (p.startsWith(prefix) &&
+          !p.substring(prefix.length).contains('/') &&
+          p != path) {
+        out.add(
+          FsEntry(
+            path: p,
+            name: baseName(p),
+            isDir: c == null,
+            size: c?.length,
+            modified: DateTime.now(),
+          ),
+        );
       }
     });
     return out;
@@ -58,7 +73,12 @@ class MemoryFileService implements FileService {
   Future<FsEntry?> stat(String path) async {
     if (!_nodes.containsKey(path)) return null;
     final c = _nodes[path];
-    return FsEntry(path: path, name: baseName(path), isDir: c == null, size: c?.length);
+    return FsEntry(
+      path: path,
+      name: baseName(path),
+      isDir: c == null,
+      size: c?.length,
+    );
   }
 
   @override
@@ -69,7 +89,8 @@ class MemoryFileService implements FileService {
   }
 
   @override
-  Future<Uint8List> readBytes(String path) async => Uint8List.fromList(utf8.encode(await readText(path)));
+  Future<Uint8List> readBytes(String path) async =>
+      Uint8List.fromList(utf8.encode(await readText(path)));
 
   @override
   Future<void> writeBytes(String path, List<int> bytes) async =>

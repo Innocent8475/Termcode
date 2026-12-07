@@ -19,9 +19,13 @@ class AppThemeDef {
   final AppColors colors;
   final String source;
 
-  factory AppThemeDef.fromJson(Map<String, dynamic> j, {String source = 'built-in'}) {
+  factory AppThemeDef.fromJson(
+    Map<String, dynamic> j, {
+    String source = 'built-in',
+  }) {
     final id = j['id'];
-    if (id is! String || id.isEmpty) throw const FormatException('missing "id"');
+    if (id is! String || id.isEmpty)
+      throw const FormatException('missing "id"');
     final b = j['brightness'] == 'dark' ? Brightness.dark : Brightness.light;
     final base = b == Brightness.dark ? AppColors.dark : AppColors.light;
     return AppThemeDef(
@@ -34,9 +38,17 @@ class AppThemeDef {
   }
 
   static const fallbackLight = AppThemeDef(
-      id: 'warm_light', name: 'Warm Light', brightness: Brightness.light, colors: AppColors.light);
+    id: 'warm_light',
+    name: 'Warm Light',
+    brightness: Brightness.light,
+    colors: AppColors.light,
+  );
   static const fallbackDark = AppThemeDef(
-      id: 'warm_dark', name: 'Warm Dark', brightness: Brightness.dark, colors: AppColors.dark);
+    id: 'warm_dark',
+    name: 'Warm Dark',
+    brightness: Brightness.dark,
+    colors: AppColors.dark,
+  );
 }
 
 /// design.md §17: NoSplash, transparent highlight/hover, transparent bottom sheet theme.
@@ -84,7 +96,10 @@ class AppTheme {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: c.btnBg,
-        contentTextStyle: AppText.input.copyWith(color: c.btnFg, fontSize: 15.5),
+        contentTextStyle: AppText.input.copyWith(
+          color: c.btnFg,
+          fontSize: 15.5,
+        ),
         shape: RoundedRectangleBorder(borderRadius: cfg.br('toast')),
         insetPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
       ),

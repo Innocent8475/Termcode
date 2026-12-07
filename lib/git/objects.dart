@@ -26,7 +26,8 @@ class ObjStore {
   ObjStore(this.gitDir);
   final String gitDir;
 
-  String _loosePath(String sha) => '$gitDir/objects/${sha.substring(0, 2)}/${sha.substring(2)}';
+  String _loosePath(String sha) =>
+      '$gitDir/objects/${sha.substring(0, 2)}/${sha.substring(2)}';
 
   bool hasLoose(String sha) => File(_loosePath(sha)).existsSync();
 
@@ -53,11 +54,13 @@ class ObjStore {
     final type = header.substring(0, sp);
     final len = int.parse(header.substring(sp + 1));
     final data = Uint8List.fromList(raw.sublist(nul + 1));
-    if (data.length != len) throw const FormatException('loose object size mismatch');
+    if (data.length != len)
+      throw const FormatException('loose object size mismatch');
     return GitObject(type, data);
   }
 
-  void writeBlobBytes(List<int> bytes) => writeLoose(GitObject('blob', Uint8List.fromList(bytes)));
+  void writeBlobBytes(List<int> bytes) =>
+      writeLoose(GitObject('blob', Uint8List.fromList(bytes)));
 
   String blobSha(List<int> bytes) {
     final h = ascii.encode('blob ${bytes.length}\x00');
@@ -118,7 +121,13 @@ List<TreeEntry> parseTreeBytes(Uint8List data) {
 // ------------------------------------------------------------------ commit
 
 class CommitInfo {
-  CommitInfo({required this.tree, required this.parents, required this.author, required this.committer, required this.message});
+  CommitInfo({
+    required this.tree,
+    required this.parents,
+    required this.author,
+    required this.committer,
+    required this.message,
+  });
   final String tree;
   final List<String> parents;
   final GitIdent author;
@@ -161,7 +170,13 @@ class CommitInfo {
       }
     }
     final message = text.substring(msgStart);
-    return CommitInfo(tree: tree, parents: parents, author: author, committer: committer, message: message);
+    return CommitInfo(
+      tree: tree,
+      parents: parents,
+      author: author,
+      committer: committer,
+      message: message,
+    );
   }
 
   static int _offsetAfterLine(String text, int lineIndex) {
@@ -179,8 +194,12 @@ class CommitInfo {
     final name = v.substring(0, lt).trim();
     final email = v.substring(lt + 1, gt);
     final ts = v.substring(gt + 1).trim().split(' ');
-    return GitIdent(name, email, int.tryParse(ts.isNotEmpty ? ts[0] : '0') ?? 0,
-        int.tryParse(ts.length > 1 ? ts[1] : '0') ?? 0);
+    return GitIdent(
+      name,
+      email,
+      int.tryParse(ts.isNotEmpty ? ts[0] : '0') ?? 0,
+      int.tryParse(ts.length > 1 ? ts[1] : '0') ?? 0,
+    );
   }
 }
 
@@ -201,12 +220,21 @@ class GitIdent {
 
   DateTime get localTime => DateTime.fromMillisecondsSinceEpoch(time * 1000);
 
-  static GitIdent now(String name, String email) =>
-      GitIdent(name, email, DateTime.now().millisecondsSinceEpoch ~/ 1000,
-          DateTime.now().timeZoneOffset.inMinutes);
+  static GitIdent now(String name, String email) => GitIdent(
+    name,
+    email,
+    DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    DateTime.now().timeZoneOffset.inMinutes,
+  );
 }
 
-Uint8List buildCommitBytes({required String tree, required List<String> parents, required GitIdent author, required GitIdent committer, required String message}) {
+Uint8List buildCommitBytes({
+  required String tree,
+  required List<String> parents,
+  required GitIdent author,
+  required GitIdent committer,
+  required String message,
+}) {
   final b = StringBuffer();
   b.write('tree $tree\n');
   for (final p in parents) {

@@ -45,14 +45,15 @@ class UbuntuService extends ChangeNotifier {
   String get marker => '$_root/.ready';
 
   /// Remote rootfs (per abi). Users can override via prefs 'ubuntuMirror'.
-  String get _rootfsUrl => 'https://cdimage.ubuntu.com/ubuntu-base/releases/'
+  String get _rootfsUrl =>
+      'https://cdimage.ubuntu.com/ubuntu-base/releases/'
       '$_ubuntuVersion/release/ubuntu-base-$_ubuntuBuild-$abiUrl.tar.gz';
 
   String get abiUrl => switch (abi) {
-        'arm64' => 'arm64',
-        'arm' => 'armhf',
-        _ => 'amd64',
-      };
+    'arm64' => 'arm64',
+    'arm' => 'armhf',
+    _ => 'amd64',
+  };
 
   bool get ready => File(marker).existsSync();
 
@@ -118,7 +119,8 @@ class UbuntuService extends ChangeNotifier {
   }
 
   /// Which loader variant exists for this architecture (arm has no 32-bit one).
-  String? get _loader32OrNull => File(_loader32).existsSync() ? _loader32 : null;
+  String? get _loader32OrNull =>
+      File(_loader32).existsSync() ? _loader32 : null;
 
   // ------------------------------------------------------------- install
 
@@ -214,7 +216,8 @@ class UbuntuService extends ChangeNotifier {
         raf.setPositionSync(len - 8);
         final trailer = raf.readSync(8);
         if (trailer.length < 8) return false;
-        final size = trailer[4] |
+        final size =
+            trailer[4] |
             (trailer[5] << 8) |
             (trailer[6] << 16) |
             (trailer[7] << 24);
@@ -233,12 +236,14 @@ class UbuntuService extends ChangeNotifier {
   }
 
   /// Checksum list that Ubuntu publishes next to the image.
-  String get _sumsUrl => '${_rootfsUrl.substring(0, _rootfsUrl.lastIndexOf('/') + 1)}SHA256SUMS';
+  String get _sumsUrl =>
+      '${_rootfsUrl.substring(0, _rootfsUrl.lastIndexOf('/') + 1)}SHA256SUMS';
 
   /// SHA-256 of the image from SHA256SUMS, or null when the list cannot be
   /// fetched or does not name this file (then the check is skipped).
   Future<String?> _expectedSha256() async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20);
     try {
       final req = await client.getUrl(Uri.parse(_sumsUrl));
       req.headers.set('User-Agent', 'TermCode/1.0');
@@ -247,7 +252,8 @@ class UbuntuService extends ChangeNotifier {
       final text = await res.transform(utf8.decoder).join();
       final name = _rootfsUrl.substring(_rootfsUrl.lastIndexOf('/') + 1);
       for (final line in const LineSplitter().convert(text)) {
-        final m = RegExp(r'^([0-9a-fA-F]{64})\s+\*?(.+)$').firstMatch(line.trim());
+        final m = RegExp(r'^([0-9a-fA-F]{64})\s+\*?(.+)$')
+            .firstMatch(line.trim());
         if (m != null && m.group(2) == name) return m.group(1)!.toLowerCase();
       }
       return null;
@@ -258,14 +264,16 @@ class UbuntuService extends ChangeNotifier {
     }
   }
 
-  Future<String> _sha256Of(File f) async => (await sha256.bind(f.openRead()).first).toString();
+  Future<String> _sha256Of(File f) async =>
+      (await sha256.bind(f.openRead()).first).toString();
 
   /// Downloads [url] into [dest]. The transfer goes to `<dest>.part` and is
   /// resumed with an HTTP Range request after an interruption; the file is
   /// renamed only when it is complete.
   Future<void> _download(String url, File dest, {bool retried = false}) async {
     final part = File('${dest.path}.part');
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 30);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 30);
     try {
       var have = part.existsSync() ? part.lengthSync() : 0;
       final req = await client.getUrl(Uri.parse(url));
@@ -287,14 +295,17 @@ class UbuntuService extends ChangeNotifier {
       if (!resumed) have = 0;
       final remaining = res.contentLength;
       final total = remaining > 0 ? have + remaining : 27660560;
-      final sink = part.openSync(mode: resumed ? FileMode.append : FileMode.write);
+      final sink = part.openSync(
+        mode: resumed ? FileMode.append : FileMode.write,
+      );
       var got = have;
       try {
         await for (final chunk in res) {
           sink.writeFromSync(chunk);
           got += chunk.length;
           progressValue = (got / total).clamp(0.0, 1.0).toDouble();
-          progress = 'Downloading Ubuntu… ${(got / 1048576).toStringAsFixed(1)} MB';
+          progress =
+              'Downloading Ubuntu… ${(got / 1048576).toStringAsFixed(1)} MB';
           notifyListeners();
         }
       } finally {
@@ -327,7 +338,15 @@ class UbuntuService extends ChangeNotifier {
     final candidates = <List<String>>[
       ['/system/bin/toybox', 'tar', '--no-same-owner', '-xzf', tgz, '-C', dest],
       ['/system/bin/toybox', 'tar', '-xzf', tgz, '-C', dest],
-      ['/system/bin/busybox', 'tar', '--no-same-owner', '-xzf', tgz, '-C', dest],
+      [
+        '/system/bin/busybox',
+        'tar',
+        '--no-same-owner',
+        '-xzf',
+        tgz,
+        '-C',
+        dest,
+      ],
       ['tar', '--no-same-owner', '-xzf', tgz, '-C', dest],
       ['tar', '-xzf', tgz, '-C', dest],
     ];
@@ -365,8 +384,10 @@ class UbuntuService extends ChangeNotifier {
     await Isolate.spawn(
       (List<Object> args) async {
         final send = args[2] as SendPort;
-        final extractor = TarExtractor(args[1] as String,
-            onProgress: (entries, bytes) => send.send([entries, bytes]));
+        final extractor = TarExtractor(
+          args[1] as String,
+          onProgress: (entries, bytes) => send.send([entries, bytes]),
+        );
         try {
           send.send(await extractor.extractGzFile(args[0] as String));
         } catch (e) {
@@ -389,7 +410,8 @@ class UbuntuService extends ChangeNotifier {
         notifyListeners();
       } else if (msg is List) {
         // onError payload: [error, stackTrace]
-        if (!completer.isCompleted) completer.completeError(StateError('${msg[0]}'));
+        if (!completer.isCompleted)
+          completer.completeError(StateError('${msg[0]}'));
       } else if (msg is int) {
         // the isolate exited without delivering a report: fatal either way
         if (!completer.isCompleted) {
@@ -411,8 +433,7 @@ class UbuntuService extends ChangeNotifier {
     if (!Directory(path).existsSync()) return;
     for (final shell in const ['/system/bin/sh', '/bin/sh']) {
       try {
-        final r = await Process.run(
-            shell, ['-c', 'rm -rf "\$1"', 'rm', path]);
+        final r = await Process.run(shell, ['-c', 'rm -rf "\$1"', 'rm', path]);
         if (r.exitCode == 0) return;
       } catch (_) {}
     }
@@ -424,8 +445,10 @@ class UbuntuService extends ChangeNotifier {
   /// description of what is wrong. [scanAll] also walks the whole tree for
   /// "PaxHeaders" junk — the signature of an extractor that treats PAX
   /// metadata records as real files (the previous bug).
-  static Future<String?> _rootfsProblems(String rootfs,
-      {bool scanAll = false}) async {
+  static Future<String?> _rootfsProblems(
+    String rootfs, {
+    bool scanAll = false,
+  }) async {
     List<String> checkDir(String rel, List<String> names) {
       final out = <String>[];
       for (final n in names) {
@@ -447,7 +470,8 @@ class UbuntuService extends ChangeNotifier {
     try {
       final junk = await Isolate.run(() {
         var found = 0;
-        final it = Directory(rootfs).listSync(recursive: true, followLinks: false);
+        final it = Directory(rootfs)
+            .listSync(recursive: true, followLinks: false);
         for (final e in it) {
           final n = e.path.split('/').last;
           if (n.startsWith('PaxHeaders') || n.startsWith('@PaxHeader')) found++;
@@ -477,9 +501,11 @@ class UbuntuService extends ChangeNotifier {
     // apt drops privileges to the _apt user; PRoot cannot honour that, so tell
     // apt to stay root (otherwise `apt update` prints sandbox/setgroups errors).
     try {
-      final aptDir = Directory('$rootfs/etc/apt/apt.conf.d')..createSync(recursive: true);
+      final aptDir = Directory('$rootfs/etc/apt/apt.conf.d')
+        ..createSync(recursive: true);
       File('${aptDir.path}/99termcode').writeAsStringSync(
-          'APT::Sandbox::User "root";\nAcquire::Retries "3";\n');
+        'APT::Sandbox::User "root";\nAcquire::Retries "3";\n',
+      );
     } catch (_) {}
 
     // a friendly prompt + handy aliases
@@ -498,7 +524,8 @@ case "$-" in *i*)
       Directory('$rootfs/root/bin').createSync(recursive: true);
       File('$rootfs/root/.bashrc').writeAsStringSync(bashrc);
       File('$rootfs/root/.profile').writeAsStringSync(
-          '[ -n "\$BASH_VERSION" ] && [ -f \$HOME/.bashrc ] && . \$HOME/.bashrc\n');
+        '[ -n "\$BASH_VERSION" ] && [ -f \$HOME/.bashrc ] && . \$HOME/.bashrc\n',
+      );
     } catch (_) {}
     ensureStorageLinks();
   }
@@ -540,7 +567,13 @@ case "$-" in *i*)
       Directory('$rootfs/root/storage').createSync(recursive: true);
     } catch (_) {}
     link('$rootfs/root/storage/shared', '/storage/emulated/0');
-    for (final d in const ['downloads', 'dcim', 'pictures', 'music', 'movies']) {
+    for (final d in const [
+      'downloads',
+      'dcim',
+      'pictures',
+      'music',
+      'movies',
+    ]) {
       final dir = switch (d) {
         'downloads' => 'Download',
         'dcim' => 'DCIM',
@@ -582,12 +615,18 @@ case "$-" in *i*)
     // and also at its normal path /storage/emulated/0 (what Termux users
     // expect when they cd around).
     final binds = [
-      '-b', '/dev',
-      '-b', '/proc',
-      '-b', '/sys',
-      '-b', '/system',
-      '-b', '/storage/emulated/0:/shared',
-      '-b', '/storage/emulated/0:/storage/emulated/0',
+      '-b',
+      '/dev',
+      '-b',
+      '/proc',
+      '-b',
+      '/sys',
+      '-b',
+      '/system',
+      '-b',
+      '/storage/emulated/0:/shared',
+      '-b',
+      '/storage/emulated/0:/storage/emulated/0',
     ];
     // start in the opened folder: shared storage maps to /shared, a folder
     // inside the rootfs maps to its own path within the container
@@ -637,8 +676,7 @@ case "$-" in *i*)
   Map<String, String> prootEnv() {
     final l32 = _loader32OrNull;
     _ensureHostLibs();
-    final hostLibsOk =
-        File('$_root/hostlibs/libtalloc.so.2').existsSync();
+    final hostLibsOk = File('$_root/hostlibs/libtalloc.so.2').existsSync();
     return {
       'PROOT_LOADER': _loader,
       'PROOT_LOADER_32': ?l32,
@@ -749,8 +787,12 @@ case "$-" in *i*)
   Future<void> uninstall() async {
     try {
       if (Directory(_root).existsSync()) {
-        await Process.run(
-            '/system/bin/sh', ['-c', 'rm -rf "\$1"', 'rm', _root]);
+        await Process.run('/system/bin/sh', [
+          '-c',
+          'rm -rf "\$1"',
+          'rm',
+          _root,
+        ]);
       }
     } catch (_) {}
     state = UbuntuState.missing;

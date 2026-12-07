@@ -34,14 +34,23 @@ class AppButton extends StatelessWidget {
       scale: 0.99,
       builder: (context, pressed) {
         final Color fill = primary
-            ? (disabled ? c.disabled : destructive ? c.danger : c.btnBg)
+            ? (disabled
+                  ? c.disabled
+                  : destructive
+                  ? c.danger
+                  : c.btnBg)
             : (pressed ? c.chipActive : c.chip);
-        final Color fg = primary ? (destructive ? Colors.white : c.btnFg) : c.ink;
+        final Color fg = primary
+            ? (destructive ? Colors.white : c.btnFg)
+            : c.ink;
         return AnimatedContainer(
           duration: context.cfg.motion('fast'),
           height: context.sz('button'),
           width: double.infinity,
-          decoration: BoxDecoration(color: fill, borderRadius: context.rad('button')),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: context.rad('button'),
+          ),
           alignment: Alignment.center,
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -51,10 +60,12 @@ class AppButton extends StatelessWidget {
                 const SizedBox(width: 10),
               ],
               Flexible(
-                child: Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppText.buttonSm.copyWith(color: fg)),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.buttonSm.copyWith(color: fg),
+                ),
               ),
             ],
           ),
@@ -96,7 +107,10 @@ class DialogButton extends StatelessWidget {
             border: primary ? null : Border.all(color: c.border),
           ),
           alignment: Alignment.center,
-          child: Text(label, style: AppText.buttonSm.copyWith(fontSize: 16.5, color: fg)),
+          child: Text(
+            label,
+            style: AppText.buttonSm.copyWith(fontSize: 16.5, color: fg),
+          ),
         );
       },
     );
@@ -105,8 +119,13 @@ class DialogButton extends StatelessWidget {
 
 /// Small chip used for filters and choices (selected = btnBg).
 class ChoiceChipButton extends StatelessWidget {
-  const ChoiceChipButton(
-      {super.key, required this.label, required this.selected, required this.onTap, this.icon});
+  const ChoiceChipButton({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+  });
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -126,14 +145,22 @@ class ChoiceChipButton extends StatelessWidget {
           color: selected ? c.btnBg : c.chip,
           borderRadius: context.rad('chip'),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) ...[
-            Icon(icon, size: 18, color: selected ? c.btnFg : c.ink),
-            const SizedBox(width: 8),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 18, color: selected ? c.btnFg : c.ink),
+              const SizedBox(width: 8),
+            ],
+            Text(
+              label,
+              style: AppText.chip.copyWith(
+                fontSize: 15,
+                color: selected ? c.btnFg : c.ink,
+              ),
+            ),
           ],
-          Text(label,
-              style: AppText.chip.copyWith(fontSize: 15, color: selected ? c.btnFg : c.ink)),
-        ]),
+        ),
       ),
     );
   }

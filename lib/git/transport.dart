@@ -11,8 +11,10 @@ const kFlushPkt = '0000';
 
 Uint8List pktLineBytes(List<int> payload) {
   final len = payload.length + 4;
-  return Uint8List.fromList(
-      [...ascii.encode(len.toRadixString(16).padLeft(4, '0').toUpperCase()), ...payload]);
+  return Uint8List.fromList([
+    ...ascii.encode(len.toRadixString(16).padLeft(4, '0').toUpperCase()),
+    ...payload,
+  ]);
 }
 
 Uint8List pktLine(String s) => pktLineBytes(utf8.encode(s));
@@ -69,7 +71,9 @@ class PktReader {
     if (len < 4 || pos + len > body.length) {
       throw GitNetworkError('Truncated server response.');
     }
-    final s = utf8.decode(body.sublist(pos + 4, pos + len), allowMalformed: true).trimRight();
+    final s = utf8
+        .decode(body.sublist(pos + 4, pos + len), allowMalformed: true)
+        .trimRight();
     pos += len;
     if (s.startsWith('ACK') || s.startsWith('NAK')) {
       ack = s;
@@ -103,8 +107,9 @@ PushStatus parsePushResponse(Uint8List body) {
     } else if (s.startsWith('ng ')) {
       final rest = s.substring(3);
       final sp = rest.indexOf(' ');
-      results[rest.substring(0, sp < 0 ? rest.length : sp)] =
-          sp < 0 ? 'failed' : rest.substring(sp + 1);
+      results[rest.substring(0, sp < 0 ? rest.length : sp)] = sp < 0
+          ? 'failed'
+          : rest.substring(sp + 1);
     }
   }
   return PushStatus(unpacked, results);
@@ -128,6 +133,7 @@ class GitAuth {
   final String? keyPassphrase;
   final bool acceptBadCert;
   final bool acceptAnyHostKey;
+
   /// `SHA256:<base64>` as printed by ssh-keygen -l. Null: accept any.
   final String? hostKeyFingerprint;
 }
@@ -136,15 +142,20 @@ class GitAuth {
 
 class GitUrl {
   GitUrl.http(this.httpUrl, {this.auth})
-      : isHttp = true,
-        host = '',
-        port = 0,
-        path = '',
-        user = null;
+    : isHttp = true,
+      host = '',
+      port = 0,
+      path = '',
+      user = null;
 
-  GitUrl.ssh({required this.host, required this.port, required this.path, this.auth, this.user})
-      : isHttp = false,
-        httpUrl = '';
+  GitUrl.ssh({
+    required this.host,
+    required this.port,
+    required this.path,
+    this.auth,
+    this.user,
+  }) : isHttp = false,
+       httpUrl = '';
 
   final bool isHttp;
   final String httpUrl;
@@ -189,15 +200,28 @@ class GitUrl {
       while (path.endsWith('/')) {
         path = path.substring(0, path.length - 1);
       }
-      return GitUrl.ssh(host: hostpart, port: port, path: path, auth: auth, user: user);
+      return GitUrl.ssh(
+        host: hostpart,
+        port: port,
+        path: path,
+        auth: auth,
+        user: user,
+      );
     }
     // scp style: git@github.com:owner/repo.git
     final m = RegExp(r'^([^@/:]+)@([^:]+):(.+)$').firstMatch(url);
     if (m != null) {
-      return GitUrl.ssh(host: m.group(2)!, port: 22, path: m.group(3)!, auth: auth, user: m.group(1));
+      return GitUrl.ssh(
+        host: m.group(2)!,
+        port: 22,
+        path: m.group(3)!,
+        auth: auth,
+        user: m.group(1),
+      );
     }
     throw FormatException(
-        'Unsupported git URL: $url (use https://…, ssh://user@host:port/path or git@host:path)');
+      'Unsupported git URL: $url (use https://…, ssh://user@host:port/path or git@host:path)',
+    );
   }
 
   /// Strips a trailing "/.git" etc. for display.
@@ -207,7 +231,8 @@ class GitUrl {
   }
 
   @override
-  String toString() => isHttp ? httpUrl : 'ssh://${user ?? 'git'}@$host:$port/$path';
+  String toString() =>
+      isHttp ? httpUrl : 'ssh://${user ?? 'git'}@$host:$port/$path';
 }
 
 // ---------------------------------------------------------- ref advertisement
@@ -269,7 +294,8 @@ RefAdvertisement parseAdvertisement(Uint8List data) {
 /// Works for HTTPS (two HTTP calls, stateless-rpc) and SSH (classic
 /// exec flow: advertisement, request on stdin, response until EOF).
 abstract class GitSession {
-  static GitSession open(GitUrl url) => url.isHttp ? HttpGitSession(url) : SshGitSession(url);
+  static GitSession open(GitUrl url) =>
+      url.isHttp ? HttpGitSession(url) : SshGitSession(url);
 
   Future<RefAdvertisement> startUploadPack();
   Future<RefAdvertisement> startReceivePack();
@@ -300,8 +326,9 @@ class HttpGitSession implements GitSession {
 
   HttpClient get _http => _client ??= HttpClient()
     ..connectionTimeout = const Duration(seconds: 20)
-    ..badCertificateCallback =
-        url.auth?.acceptBadCert == true ? (cert, host, port) => true : null;
+    ..badCertificateCallback = url.auth?.acceptBadCert == true
+        ? (cert, host, port) => true
+        : null;
 
   String get _base {
     var u = url.httpUrl;
@@ -312,12 +339,12 @@ class HttpGitSession implements GitSession {
   }
 
   Map<String, String> get _headers {
-    final h = <String, String>{
-      'User-Agent': 'git/2.43.0 (TermCode)',
-    };
+    final h = <String, String>{'User-Agent': 'git/2.43.0 (TermCode)'};
     final a = url.auth;
     if (a != null && (a.username != null || a.password != null)) {
-      final token = base64Encode(utf8.encode('${a.username ?? 'git'}:${a.password ?? ''}'));
+      final token = base64Encode(
+        utf8.encode('${a.username ?? 'git'}:${a.password ?? ''}'),
+      );
       h['Authorization'] = 'Basic $token';
     }
     return h;
@@ -331,13 +358,17 @@ class HttpGitSession implements GitSession {
 
   Future<RefAdvertisement> _advertise(String service) async {
     _service = service;
-    final req = await _http.getUrl(Uri.parse('$_base/info/refs?service=$service'));
+    final req = await _http.getUrl(
+      Uri.parse('$_base/info/refs?service=$service'),
+    );
     _headers.forEach(req.headers.set);
     final res = await req.close();
     final body = await _collect(res);
     if (res.statusCode != 200) {
-      throw GitNetworkError('HTTP ${res.statusCode} fetching refs'
-          '${res.statusCode == 401 ? ' (login failed or missing)' : ''}.');
+      throw GitNetworkError(
+        'HTTP ${res.statusCode} fetching refs'
+        '${res.statusCode == 401 ? ' (login failed or missing)' : ''}.',
+      );
     }
     if (body.length < 9) {
       throw GitNetworkError('Not a git repository (no smart HTTP response).');
@@ -439,8 +470,11 @@ class SshGitSession implements GitSession {
     final existing = _client;
     if (existing != null && !existing.isClosed) return existing;
     final a = url.auth;
-    final socket =
-        await SSHSocket.connect(url.host, url.port, timeout: const Duration(seconds: 20));
+    final socket = await SSHSocket.connect(
+      url.host,
+      url.port,
+      timeout: const Duration(seconds: 20),
+    );
     List<SSHKeyPair>? identities;
     if (a?.privateKeyPem != null && a!.privateKeyPem!.contains('PRIVATE KEY')) {
       try {
@@ -453,7 +487,9 @@ class SshGitSession implements GitSession {
       socket,
       username: url.user ?? a?.username ?? 'git',
       identities: identities,
-      onPasswordRequest: (a?.password == null && identities != null) ? null : () => a!.password ?? '',
+      onPasswordRequest: (a?.password == null && identities != null)
+          ? null
+          : () => a!.password ?? '',
       onVerifyHostKey: _verifyHostKey,
       keepAliveInterval: const Duration(seconds: 15),
       handshakeTimeout: const Duration(seconds: 20),
@@ -489,7 +525,11 @@ class SshGitSession implements GitSession {
     final cmd = p.isEmpty ? service : '$service \'${_quote(p)}\'';
     final s = await c.execute(cmd);
     final pipe = _SshPipe();
-    s.stdout.listen(pipe.add, onError: (Object e) => pipe.close(), onDone: pipe.close);
+    s.stdout.listen(
+      pipe.add,
+      onError: (Object e) => pipe.close(),
+      onDone: pipe.close,
+    );
     _pipe = pipe;
     _session = s;
   }
@@ -507,11 +547,10 @@ class SshGitSession implements GitSession {
     return runZonedGuarded<Future<T>>(() => body(), (e, st) {})!;
   }
 
-  Future<RefAdvertisement> _advertise(String service) =>
-      _guard(() async {
-        await _exec(service);
-        return _readAdvertisement();
-      });
+  Future<RefAdvertisement> _advertise(String service) => _guard(() async {
+    await _exec(service);
+    return _readAdvertisement();
+  });
 
   /// Reads the ref advertisement (refs then flush-pkt) from the pipe.
   Future<RefAdvertisement> _readAdvertisement() async {
@@ -525,8 +564,10 @@ class SshGitSession implements GitSession {
         return parseAdvertisement(advBytes);
       }
       if (pipe.closed) {
-        throw GitNetworkError('The git server closed the connection'
-            '${pipe.unreadLength == 0 ? ' before sending any refs.' : '.'}');
+        throw GitNetworkError(
+          'The git server closed the connection'
+          '${pipe.unreadLength == 0 ? ' before sending any refs.' : '.'}',
+        );
       }
       final left = deadline.difference(DateTime.now());
       if (left.isNegative) {
@@ -556,17 +597,17 @@ class SshGitSession implements GitSession {
 
   @override
   Future<Uint8List> send(Uint8List request) => _guard(() async {
-        final s = _session;
-        if (s == null) throw StateError('startUploadPack/startReceivePack first');
-        s.stdin.add(request);
-        // git reads the request until its end marker, so no stdin EOF is
-        // needed; closing stdin would tear down the whole channel in dartssh2.
-        final pipe = _pipe!;
-        while (!pipe.closed) {
-          await pipe.wait(pipe.unreadLength);
-        }
-        return pipe.readAll();
-      });
+    final s = _session;
+    if (s == null) throw StateError('startUploadPack/startReceivePack first');
+    s.stdin.add(request);
+    // git reads the request until its end marker, so no stdin EOF is
+    // needed; closing stdin would tear down the whole channel in dartssh2.
+    final pipe = _pipe!;
+    while (!pipe.closed) {
+      await pipe.wait(pipe.unreadLength);
+    }
+    return pipe.readAll();
+  });
 
   @override
   Future<void> close() async {

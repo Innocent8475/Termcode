@@ -86,7 +86,9 @@ class FtpClient {
           done.complete(await op());
         }
       } on SocketException catch (e) {
-        done.completeError(FsException('Connection problem: ${e.osError?.message ?? e.message}'));
+        done.completeError(
+          FsException('Connection problem: ${e.osError?.message ?? e.message}'),
+        );
         _drop();
       } on TimeoutException {
         done.completeError(FsException('The server did not answer in time.'));
@@ -106,7 +108,12 @@ class FtpClient {
     _replies.clear();
     _multi = null;
     _dataProtected = security != FtpSecurity.plain;
-    _ctlSub = s.cast<Uint8List>().listen(_onData, onDone: _onClosed, onError: (_) => _onClosed(), cancelOnError: true);
+    _ctlSub = s.cast<Uint8List>().listen(
+      _onData,
+      onDone: _onClosed,
+      onError: (_) => _onClosed(),
+      cancelOnError: true,
+    );
   }
 
   void _onData(Uint8List d) {
@@ -128,7 +135,10 @@ class FtpClient {
         }
       }
       if (idx < 0) return;
-      final line = utf8.decode(bytes.sublist(0, idx + 1 - sepLen), allowMalformed: true);
+      final line = utf8.decode(
+        bytes.sublist(0, idx + 1 - sepLen),
+        allowMalformed: true,
+      );
       final rest = Uint8List.fromList(bytes.sublist(idx + 1));
       _buf.clear();
       if (rest.isNotEmpty) _buf.add(rest);
@@ -153,7 +163,9 @@ class FtpClient {
             ..clear()
             ..write(line.substring(4));
         } else {
-          _replies.add(FtpReply(int.parse(code), line.length > 4 ? line.substring(4) : ''));
+          _replies.add(
+            FtpReply(int.parse(code), line.length > 4 ? line.substring(4) : ''),
+          );
           _notify();
         }
         return;
@@ -179,10 +191,13 @@ class FtpClient {
     try {
       Socket s;
       if (security == FtpSecurity.implicit) {
-        s = await SecureSocket.connect(host, port,
-            timeout: timeout,
-            context: _tlsContext,
-            onBadCertificate: acceptBadCertificate ? (_) => true : null);
+        s = await SecureSocket.connect(
+          host,
+          port,
+          timeout: timeout,
+          context: _tlsContext,
+          onBadCertificate: acceptBadCertificate ? (_) => true : null,
+        );
       } else {
         s = await Socket.connect(host, port, timeout: timeout);
       }
@@ -190,7 +205,9 @@ class FtpClient {
       _ctl = s;
       _attach(s);
     } on SocketException catch (e) {
-      throw FsException('Cannot reach $host:$port (${e.osError?.message ?? e.message}).');
+      throw FsException(
+        'Cannot reach $host:$port (${e.osError?.message ?? e.message}).',
+      );
     } on TimeoutException {
       throw FsException('Connection to $host:$port timed out.');
     }
@@ -203,16 +220,20 @@ class FtpClient {
       final tls = await _cmd('AUTH TLS');
       if (!tls.ok) {
         _drop();
-        throw FsException('The server does not support FTPS (AUTH TLS): ${tls.text}');
+        throw FsException(
+          'The server does not support FTPS (AUTH TLS): ${tls.text}',
+        );
       }
       final ctl = _ctl!;
       try {
         // Pause the text listener, detach the raw socket, upgrade, re-listen.
         _ctlSub?.pause();
-        final secured = await SecureSocket.secure(ctl,
-            host: host,
-            context: _tlsContext,
-            onBadCertificate: acceptBadCertificate ? (_) => true : null);
+        final secured = await SecureSocket.secure(
+          ctl,
+          host: host,
+          context: _tlsContext,
+          onBadCertificate: acceptBadCertificate ? (_) => true : null,
+        );
         await _ctlSub?.cancel();
         _ctlSub = null;
         _ctl = secured;
@@ -258,7 +279,8 @@ class FtpClient {
     while (_replies.isEmpty) {
       if (_ctl == null) throw _Dropped();
       final left = end.difference(DateTime.now());
-      if (left.isNegative) throw FsException('The server did not answer in time.');
+      if (left.isNegative)
+        throw FsException('The server did not answer in time.');
       _waiter = Completer<void>();
       await _waiter!.future.timeout(left, onTimeout: () {});
     }
@@ -294,28 +316,38 @@ class FtpClient {
     if (r.code == 229) {
       final m = RegExp(r'\(\|\|\|(\d+)\|\)').firstMatch(r.text);
       if (m != null) {
-        data = await Socket.connect(host, int.parse(m.group(1)!), timeout: timeout);
+        data = await Socket.connect(
+          host,
+          int.parse(m.group(1)!),
+          timeout: timeout,
+        );
       }
     }
     data ??= await () async {
       r = await _cmd('PASV');
       if (r.code != 227) throw _fail(r, 'Passive mode');
-      final m = RegExp(r'(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)').firstMatch(r.text);
+      final m = RegExp(r'(\d+),(\d+),(\d+),(\d+),(\d+),(\d+)')
+          .firstMatch(r.text);
       if (m == null) throw FsException('Bad passive reply: ${r.text}');
       var h = '${m.group(1)}.${m.group(2)}.${m.group(3)}.${m.group(4)}';
       final p = int.parse(m.group(5)!) * 256 + int.parse(m.group(6)!);
       // Servers behind NAT often report a private address: keep using the control host.
-      if (h.startsWith('0.') || h.startsWith('10.') || h.startsWith('192.168.') || h.startsWith('172.')) {
+      if (h.startsWith('0.') ||
+          h.startsWith('10.') ||
+          h.startsWith('192.168.') ||
+          h.startsWith('172.')) {
         h = host;
       }
       return Socket.connect(h, p, timeout: timeout);
     }();
     if (_dataProtected) {
       try {
-        data = await SecureSocket.secure(data,
-            host: host,
-            context: _tlsContext,
-            onBadCertificate: acceptBadCertificate ? (_) => true : null);
+        data = await SecureSocket.secure(
+          data,
+          host: host,
+          context: _tlsContext,
+          onBadCertificate: acceptBadCertificate ? (_) => true : null,
+        );
       } catch (e) {
         data?.destroy();
         throw FsException('TLS on the data channel failed: $e');
@@ -335,7 +367,12 @@ class FtpClient {
     }
     final chunks = BytesBuilder(copy: false);
     final done = Completer<void>();
-    data.listen(chunks.add, onDone: done.complete, onError: done.completeError, cancelOnError: true);
+    data.listen(
+      chunks.add,
+      onDone: done.complete,
+      onError: done.completeError,
+      cancelOnError: true,
+    );
     await done.future.timeout(const Duration(minutes: 5));
     data.destroy();
     final end = await _read();
@@ -369,24 +406,24 @@ class FtpClient {
   }
 
   Future<String> pwd() => _run(() async {
-        final r = await _cmd('PWD');
-        final m = RegExp(r'"(.*)"').firstMatch(r.text);
-        return m?.group(1) ?? '/';
-      });
+    final r = await _cmd('PWD');
+    final m = RegExp(r'"(.*)"').firstMatch(r.text);
+    return m?.group(1) ?? '/';
+  });
 
   Future<List<FsEntry>> list(String path) => _run(() async {
-        final base = path.endsWith('/') ? path : '$path/';
-        if (_mlsd) {
-          try {
-            final raw = await _download('MLSD ${_p(path)}');
-            return _parseMlsd(utf8.decode(raw, allowMalformed: true), base);
-          } on FsException {
-            _mlsd = false; // server has no MLSD: use LIST from now on
-          }
-        }
-        final raw = await _download('LIST ${_p(path)}');
-        return _parseList(utf8.decode(raw, allowMalformed: true), base);
-      });
+    final base = path.endsWith('/') ? path : '$path/';
+    if (_mlsd) {
+      try {
+        final raw = await _download('MLSD ${_p(path)}');
+        return _parseMlsd(utf8.decode(raw, allowMalformed: true), base);
+      } on FsException {
+        _mlsd = false; // server has no MLSD: use LIST from now on
+      }
+    }
+    final raw = await _download('LIST ${_p(path)}');
+    return _parseList(utf8.decode(raw, allowMalformed: true), base);
+  });
 
   List<FsEntry> _parseMlsd(String text, String base) {
     final out = <FsEntry>[];
@@ -404,13 +441,15 @@ class FtpClient {
       }
       final type = (m['type'] ?? '').toLowerCase();
       if (type == 'cdir' || type == 'pdir') continue;
-      out.add(FsEntry(
-        path: '$base$name',
-        name: name,
-        isDir: type == 'dir',
-        size: int.tryParse(m['size'] ?? ''),
-        modified: _parseTime(m['modify']),
-      ));
+      out.add(
+        FsEntry(
+          path: '$base$name',
+          name: name,
+          isDir: type == 'dir',
+          size: int.tryParse(m['size'] ?? ''),
+          modified: _parseTime(m['modify']),
+        ),
+      );
     }
     return out;
   }
@@ -418,17 +457,22 @@ class FtpClient {
   DateTime? _parseTime(String? t) {
     if (t == null || t.length < 14) return null;
     try {
-      return DateTime.utc(int.parse(t.substring(0, 4)), int.parse(t.substring(4, 6)),
-              int.parse(t.substring(6, 8)), int.parse(t.substring(8, 10)),
-              int.parse(t.substring(10, 12)), int.parse(t.substring(12, 14)))
-          .toLocal();
+      return DateTime.utc(
+        int.parse(t.substring(0, 4)),
+        int.parse(t.substring(4, 6)),
+        int.parse(t.substring(6, 8)),
+        int.parse(t.substring(8, 10)),
+        int.parse(t.substring(10, 12)),
+        int.parse(t.substring(12, 14)),
+      ).toLocal();
     } catch (_) {
       return null;
     }
   }
 
   static final _unixLine = RegExp(
-      r'^([\-dlbcps])[rwxsStT\-]{9}[+@.]?\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(\w{3}\s+\d{1,2}\s+[\d:]{4,5})\s+(.+)$');
+    r'^([\-dlbcps])[rwxsStT\-]{9}[+@.]?\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(\w{3}\s+\d{1,2}\s+[\d:]{4,5})\s+(.+)$',
+  );
 
   List<FsEntry> _parseList(String text, String base) {
     final out = <FsEntry>[];
@@ -439,67 +483,69 @@ class FtpClient {
       final isLink = m.group(1) == 'l';
       if (isLink && name.contains(' -> ')) name = name.split(' -> ').first;
       if (name == '.' || name == '..') continue;
-      out.add(FsEntry(
-        path: '$base$name',
-        name: name,
-        isDir: m.group(1) == 'd' || isLink,
-        size: int.tryParse(m.group(2)!),
-      ));
+      out.add(
+        FsEntry(
+          path: '$base$name',
+          name: name,
+          isDir: m.group(1) == 'd' || isLink,
+          size: int.tryParse(m.group(2)!),
+        ),
+      );
     }
     return out;
   }
 
   Future<int?> size(String path) => _run(() async {
-        final r = await _cmd('SIZE ${_p(path)}');
-        if (r.code == 213) return int.tryParse(r.text.trim());
-        return null;
-      });
+    final r = await _cmd('SIZE ${_p(path)}');
+    if (r.code == 213) return int.tryParse(r.text.trim());
+    return null;
+  });
 
   /// True when [path] exists (file or directory).
   Future<bool> exists(String path) => _run(() async {
-        if (_mlst) {
-          final r = await _cmd('MLST ${_p(path)}');
-          if (r.code == 250) return true;
-          if (r.code == 550) return false;
-          _mlst = false;
-        }
-        final s = await _cmd('SIZE ${_p(path)}');
-        if (s.code == 213) return true;
-        final c = await _cmd('CWD ${_p(path)}');
-        return c.ok;
-      });
+    if (_mlst) {
+      final r = await _cmd('MLST ${_p(path)}');
+      if (r.code == 250) return true;
+      if (r.code == 550) return false;
+      _mlst = false;
+    }
+    final s = await _cmd('SIZE ${_p(path)}');
+    if (s.code == 213) return true;
+    final c = await _cmd('CWD ${_p(path)}');
+    return c.ok;
+  });
 
-  Future<Uint8List> read(String path) => _run(() => _download('RETR ${_p(path)}'));
+  Future<Uint8List> read(String path) =>
+      _run(() => _download('RETR ${_p(path)}'));
 
   Future<void> write(String path, List<int> bytes) =>
       _run(() => _upload('STOR ${_p(path)}', bytes));
 
   Future<void> mkdir(String path) => _run(() async {
-        final r = await _cmd('MKD ${_p(path)}');
-        if (!r.ok) throw _fail(r, 'Create folder');
-      });
+    final r = await _cmd('MKD ${_p(path)}');
+    if (!r.ok) throw _fail(r, 'Create folder');
+  });
 
   Future<void> deleteFile(String path) => _run(() async {
-        final r = await _cmd('DELE ${_p(path)}');
-        if (!r.ok) throw _fail(r, 'Delete');
-      });
+    final r = await _cmd('DELE ${_p(path)}');
+    if (!r.ok) throw _fail(r, 'Delete');
+  });
 
   Future<void> rmdir(String path) => _run(() async {
-        final r = await _cmd('RMD ${_p(path)}');
-        if (!r.ok) throw _fail(r, 'Delete folder');
-      });
+    final r = await _cmd('RMD ${_p(path)}');
+    if (!r.ok) throw _fail(r, 'Delete folder');
+  });
 
   Future<void> rename(String from, String to) => _run(() async {
-        var r = await _cmd('RNFR ${_p(from)}');
-        if (!r.intermediate) throw _fail(r, 'Rename');
-        r = await _cmd('RNTO ${_p(to)}');
-        if (!r.ok) throw _fail(r, 'Rename');
-      });
+    var r = await _cmd('RNFR ${_p(from)}');
+    if (!r.intermediate) throw _fail(r, 'Rename');
+    r = await _cmd('RNTO ${_p(to)}');
+    if (!r.ok) throw _fail(r, 'Rename');
+  });
 
   Future<void> noop() => _run(() async {
-        await _cmd('NOOP');
-      });
-
+    await _cmd('NOOP');
+  });
 }
 
 class _Dropped implements Exception {}

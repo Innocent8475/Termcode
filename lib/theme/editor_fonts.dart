@@ -18,8 +18,10 @@ const editorFonts = <EditorFont>[
   EditorFont('SpaceMono', 'Space Mono', 'Quirky, geometric'),
 ];
 
-EditorFont editorFontById(String family) =>
-    editorFonts.firstWhere((f) => f.family == family, orElse: () => editorFonts.first);
+EditorFont editorFontById(String family) => editorFonts.firstWhere(
+  (f) => f.family == family,
+  orElse: () => editorFonts.first,
+);
 
 /// Font weight choices for the editor and the terminal. Most bundled fonts
 /// ship Regular + Medium, so those are the two offered; Flutter falls back to
@@ -31,9 +33,9 @@ const fontWeights = <(String, String)>[
 
 /// FontWeight for a weight id ('normal' | 'medium').
 FontWeight fontWeightById(String id) => switch (id) {
-      'medium' => FontWeight.w500,
-      _ => FontWeight.normal,
-    };
+  'medium' => FontWeight.w500,
+  _ => FontWeight.normal,
+};
 
 /// Display label for a weight id ('normal' | 'medium').
 String fontWeightLabel(String id) => fontWeights

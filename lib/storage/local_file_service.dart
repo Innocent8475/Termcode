@@ -35,12 +35,14 @@ class LocalFileService implements FileService {
           // links count as files: opening them fails with a clear message
           // instead of silently hiding them.
           final resolved = FileSystemEntity.typeSync(e.path);
-          out.add(FsEntry(
-            path: e.path,
-            name: name,
-            isDir: resolved == FileSystemEntityType.directory,
-            isSymlink: true,
-          ));
+          out.add(
+            FsEntry(
+              path: e.path,
+              name: name,
+              isDir: resolved == FileSystemEntityType.directory,
+              isSymlink: true,
+            ),
+          );
         } else if (e is File) {
           int? size;
           DateTime? mod;
@@ -49,7 +51,15 @@ class LocalFileService implements FileService {
             size = st.size;
             mod = st.modified;
           } catch (_) {}
-          out.add(FsEntry(path: e.path, name: name, isDir: false, size: size, modified: mod));
+          out.add(
+            FsEntry(
+              path: e.path,
+              name: name,
+              isDir: false,
+              size: size,
+              modified: mod,
+            ),
+          );
         }
       }
       return out;

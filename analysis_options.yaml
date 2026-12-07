@@ -14,3 +14,8 @@ linter:
     prefer_const_constructors: true
     prefer_const_literals_to_create_immutables: true
     avoid_print: true
+    # The codebase's guard style is the one-line `if (broken) return;`. The
+    # tall formatter wraps long ones to two lines, which turns this standard
+    # lint on across dozens of sites — deliberately off instead of adding
+    # brace noise everywhere.
+    curly_braces_in_flow_control_structures: false

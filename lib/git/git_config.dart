@@ -11,7 +11,8 @@ class GitConfig {
     var section = '';
     for (var line in f.readAsAsStrings()) {
       line = line.trim();
-      if (line.isEmpty || line.startsWith('#') || line.startsWith(';')) continue;
+      if (line.isEmpty || line.startsWith('#') || line.startsWith(';'))
+        continue;
       if (line.startsWith('[')) {
         var s = line.substring(1, line.indexOf(']')).trim();
         final q = s.indexOf('"');

@@ -7,7 +7,13 @@ import '../theme/app_colors.dart';
 /// fitting glyph — the tree and the file browser share this, so "what am I
 /// opening" is visible at a glance.
 class FsIcon extends StatelessWidget {
-  const FsIcon({super.key, required this.isDir, this.ext = '', this.size = 24, this.symlink = false});
+  const FsIcon({
+    super.key,
+    required this.isDir,
+    this.ext = '',
+    this.size = 24,
+    this.symlink = false,
+  });
   final bool isDir;
   final String ext;
   final double size;
@@ -32,30 +38,37 @@ class FsIcon extends StatelessWidget {
     return SizedBox(
       width: size + 2,
       height: size,
-      child: Stack(clipBehavior: Clip.none, children: [
-        Align(alignment: Alignment.topLeft, child: _glyph(c)),
-        Positioned(
-          right: 0,
-          bottom: 0,
-          child: Container(
-            width: badge,
-            height: badge,
-            decoration: BoxDecoration(
-              color: c.bg,
-              shape: BoxShape.circle,
-              border: Border.all(color: c.border, width: 0.8),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Align(alignment: Alignment.topLeft, child: _glyph(c)),
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: Container(
+              width: badge,
+              height: badge,
+              decoration: BoxDecoration(
+                color: c.bg,
+                shape: BoxShape.circle,
+                border: Border.all(color: c.border, width: 0.8),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                IconsaxPlusBroken.arrow_up_2,
+                size: badge * 0.62,
+                color: c.muted,
+              ),
             ),
-            alignment: Alignment.center,
-            child: Icon(IconsaxPlusBroken.arrow_up_2,
-                size: badge * 0.62, color: c.muted),
           ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 
   Widget _glyph(AppColors c) {
-    if (isDir) return Icon(IconsaxPlusBroken.folder_2, size: size + 1, color: c.ink);
+    if (isDir)
+      return Icon(IconsaxPlusBroken.folder_2, size: size + 1, color: c.ink);
     switch (ext) {
       // code, by ecosystem colour
       case 'dart':
@@ -89,7 +102,11 @@ class FsIcon extends StatelessWidget {
         return Icon(IconsaxPlusBroken.code_1, size: size, color: _blue);
       case 'sh':
       case 'bash':
-        return Icon(IconsaxPlusBroken.command_square, size: size, color: _green);
+        return Icon(
+          IconsaxPlusBroken.command_square,
+          size: size,
+          color: _green,
+        );
       case 'json':
       case 'yaml':
       case 'yml':
@@ -104,7 +121,11 @@ class FsIcon extends StatelessWidget {
       case 'doc':
       case 'docx':
       case 'rtf':
-        return Icon(IconsaxPlusBroken.document_text, size: size, color: c.muted);
+        return Icon(
+          IconsaxPlusBroken.document_text,
+          size: size,
+          color: c.muted,
+        );
       // media
       case 'png':
       case 'jpg':
@@ -140,7 +161,11 @@ class FsIcon extends StatelessWidget {
       case 'jar':
         return Icon(IconsaxPlusBroken.archive_1, size: size, color: _amber);
       case 'pdf':
-        return Icon(IconsaxPlusBroken.document_download, size: size, color: _red);
+        return Icon(
+          IconsaxPlusBroken.document_download,
+          size: size,
+          color: _red,
+        );
       case 'ttf':
       case 'otf':
       case 'woff':

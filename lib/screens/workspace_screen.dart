@@ -13,9 +13,12 @@ class WorkspaceScreen extends StatefulWidget {
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
 }
 
-class _WorkspaceScreenState extends State<WorkspaceScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _t =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 260));
+class _WorkspaceScreenState extends State<WorkspaceScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _t = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+  );
 
   double _drawerWidth(BuildContext context) {
     final cfg = context.cfg;
@@ -61,65 +64,73 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> with SingleTickerProv
           child: Scaffold(
             backgroundColor: c.bg,
             resizeToAvoidBottomInset: false,
-            body: Stack(children: [
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: w,
-                child: GestureDetector(
-                  onHorizontalDragUpdate: (d) => _dragUpdate(d, w),
-                  onHorizontalDragEnd: (d) => _dragEnd(d, w),
-                  child: Transform.translate(
-                    offset: Offset(-(1 - t) * 36, 0),
-                    child: Opacity(
-                        opacity: (0.4 + t * 0.6).clamp(0.0, 1.0).toDouble(),
-                        child: Sidebar(onClose: _close)),
-                  ),
-                ),
-              ),
-              Positioned(
-                left: w * t,
-                top: 0,
-                bottom: 0,
-                width: screenW,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: c.bg,
-                    borderRadius: BorderRadius.horizontal(
-                        left: Radius.circular(context.cfg.radius('editorCard') * t)),
-                    border: t > 0 ? Border.all(color: c.border.fade(t), width: 1) : null,
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: EditorView(onMenu: _toggle, drawerT: t),
-                ),
-              ),
-              if (t > 0)
-                Positioned(
-                  left: w * t,
-                  top: 0,
-                  bottom: 0,
-                  right: 0,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _close,
-                    onHorizontalDragUpdate: (d) => _dragUpdate(d, w),
-                    onHorizontalDragEnd: (d) => _dragEnd(d, w),
-                  ),
-                ),
-              if (t == 0)
+            body: Stack(
+              children: [
                 Positioned(
                   left: 0,
                   top: 0,
                   bottom: 0,
-                  width: 22,
+                  width: w,
                   child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
                     onHorizontalDragUpdate: (d) => _dragUpdate(d, w),
                     onHorizontalDragEnd: (d) => _dragEnd(d, w),
+                    child: Transform.translate(
+                      offset: Offset(-(1 - t) * 36, 0),
+                      child: Opacity(
+                        opacity: (0.4 + t * 0.6).clamp(0.0, 1.0).toDouble(),
+                        child: Sidebar(onClose: _close),
+                      ),
+                    ),
                   ),
                 ),
-            ]),
+                Positioned(
+                  left: w * t,
+                  top: 0,
+                  bottom: 0,
+                  width: screenW,
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: c.bg,
+                      borderRadius: BorderRadius.horizontal(
+                        left: Radius.circular(
+                          context.cfg.radius('editorCard') * t,
+                        ),
+                      ),
+                      border: t > 0
+                          ? Border.all(color: c.border.fade(t), width: 1)
+                          : null,
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: EditorView(onMenu: _toggle, drawerT: t),
+                  ),
+                ),
+                if (t > 0)
+                  Positioned(
+                    left: w * t,
+                    top: 0,
+                    bottom: 0,
+                    right: 0,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _close,
+                      onHorizontalDragUpdate: (d) => _dragUpdate(d, w),
+                      onHorizontalDragEnd: (d) => _dragEnd(d, w),
+                    ),
+                  ),
+                if (t == 0)
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: 22,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onHorizontalDragUpdate: (d) => _dragUpdate(d, w),
+                      onHorizontalDragEnd: (d) => _dragEnd(d, w),
+                    ),
+                  ),
+              ],
+            ),
           ),
         );
       },

@@ -56,13 +56,16 @@ class Repo {
       Directory(sub).createSync(recursive: true);
     }
     File('$git/HEAD').writeAsStringSync('ref: refs/heads/$defaultBranch\n');
-    File('$git/config').writeAsStringSync('[core]\n'
-        '\trepositoryformatversion = 0\n'
-        '\tfilemode = true\n'
-        '\tbare = false\n'
-        '\tlogallrefupdates = true\n'
-        '\tsymlinks = false\n');
-    File('$git/description').writeAsStringSync('Unnamed repository; edit this file.\n');
+    File('$git/config').writeAsStringSync(
+      '[core]\n'
+      '\trepositoryformatversion = 0\n'
+      '\tfilemode = true\n'
+      '\tbare = false\n'
+      '\tlogallrefupdates = true\n'
+      '\tsymlinks = false\n',
+    );
+    File('$git/description')
+        .writeAsStringSync('Unnamed repository; edit this file.\n');
     File('$git/info/exclude').writeAsStringSync('# TermCode git excludes\n');
     return Repo._(dir, git);
   }
@@ -131,13 +134,18 @@ class Repo {
   String get currentBranch {
     final sym = refs.headSymbolic;
     if (sym == null) return '(detached)';
-    return sym.startsWith('refs/heads/') ? sym.substring('refs/heads/'.length) : sym;
+    return sym.startsWith('refs/heads/')
+        ? sym.substring('refs/heads/'.length)
+        : sym;
   }
 
   bool get hasCommits => headSha != null;
 
   /// Files of [treeSha] (recursive): path -> (mode, sha).
-  Map<String, (String, String)> treeFiles(String treeSha, {String prefix = ''}) {
+  Map<String, (String, String)> treeFiles(
+    String treeSha, {
+    String prefix = '',
+  }) {
     final out = <String, (String, String)>{};
     final obj = readObject(treeSha);
     if (obj == null) throw GitError('missing tree $treeSha');
@@ -189,7 +197,11 @@ class Repo {
     });
 
     final entries = <GitStatusEntry>[];
-    final paths = <String>{...headTree.keys, ...idx.entries.map((e) => e.path), ...work.keys};
+    final paths = <String>{
+      ...headTree.keys,
+      ...idx.entries.map((e) => e.path),
+      ...work.keys,
+    };
     final sorted = paths.toList()..sort();
     for (final p in sorted) {
       final h = headTree[p];
@@ -207,7 +219,9 @@ class Repo {
         staged = 'M';
       }
       if (i == null && w != null) {
-        worktree = h == null ? '?' : 'U'; // untracked or head-only (index deleted)
+        worktree = h == null
+            ? '?'
+            : 'U'; // untracked or head-only (index deleted)
       } else if (i != null && w == null) {
         worktree = 'D';
       } else if (i != null && w != null && i.sha != w.$2) {
@@ -231,7 +245,9 @@ class Repo {
   }
 
   /// Walks the work tree, calling [visit] with (relPath, isDir). Skips .git.
-  Future<void> _scanWorkTree(FutureOr<void> Function(String rel, bool isDir) visit) async {
+  Future<void> _scanWorkTree(
+    FutureOr<void> Function(String rel, bool isDir) visit,
+  ) async {
     final root = Directory(workTree);
     if (!root.existsSync()) return;
     final stack = <String>[''];
@@ -321,7 +337,8 @@ class Repo {
     }
     final all = paths.length == 1 && (paths[0] == '.' || paths[0] == './');
     for (final p in idx.entries.toList()) {
-      if (!all && !paths.any((x) => p.path == x || p.path.startsWith('$x/'))) continue;
+      if (!all && !paths.any((x) => p.path == x || p.path.startsWith('$x/')))
+        continue;
       final h = headTree[p.path];
       if (h == null) {
         idx.removePath(p.path);
@@ -330,11 +347,22 @@ class Repo {
         if (h.$1 == '120000') {
           idx.upsert(IndexEntry.synthetic(p.path, h.$2, 0xA000));
         } else if (File(abs).existsSync()) {
-          idx.upsert(IndexEntry.fromFile(abs, p.path, h.$2,
-              h.$1 == '100755' ? 0x81ED : 0x81A4));
+          idx.upsert(
+            IndexEntry.fromFile(
+              abs,
+              p.path,
+              h.$2,
+              h.$1 == '100755' ? 0x81ED : 0x81A4,
+            ),
+          );
         } else {
-          idx.upsert(IndexEntry.synthetic(p.path, h.$2,
-              h.$1 == '100755' ? 0x81ED : 0x81A4));
+          idx.upsert(
+            IndexEntry.synthetic(
+              p.path,
+              h.$2,
+              h.$1 == '100755' ? 0x81ED : 0x81A4,
+            ),
+          );
         }
       }
     }
@@ -373,7 +401,8 @@ class Repo {
 
   String commit(String message, {required GitIdent author}) {
     final idx = GitIndex(gitDir);
-    if (idx.entries.isEmpty) throw GitError('Nothing staged. Stage changes first.');
+    if (idx.entries.isEmpty)
+      throw GitError('Nothing staged. Stage changes first.');
     final tree = _writeTreeFromIndex(idx);
     final parent = headSha;
     if (parent != null) {
@@ -383,13 +412,15 @@ class Repo {
       }
     }
     final c = GitObject(
-        'commit',
-        buildCommitBytes(
-            tree: tree,
-            parents: parent == null ? const [] : [parent],
-            author: author,
-            committer: author,
-            message: message));
+      'commit',
+      buildCommitBytes(
+        tree: tree,
+        parents: parent == null ? const [] : [parent],
+        author: author,
+        committer: author,
+        message: message,
+      ),
+    );
     writeObject(c);
     final branch = refs.headSymbolic ?? 'refs/heads/detached';
     refs.writeRef(branch, c.sha);
@@ -410,7 +441,9 @@ class Repo {
           } else {
             mode = (mode & 0x49) != 0 ? 0x81ED : 0x81A4;
           }
-          entries.add(TreeEntry(mode.toRadixString(8).padLeft(6, '0'), k, v.sha));
+          entries.add(
+            TreeEntry(mode.toRadixString(8).padLeft(6, '0'), k, v.sha),
+          );
         } else {
           final sub = buildTree(v as Map<String, dynamic>);
           final data = buildTreeBytes(sub);
@@ -427,7 +460,10 @@ class Repo {
       final parts = e.path.split('/');
       var node = root;
       for (var i = 0; i < parts.length - 1; i++) {
-        node = node.putIfAbsent(parts[i], () => <String, dynamic>{}) as Map<String, dynamic>;
+        node = node.putIfAbsent(
+          parts[i],
+          () => <String, dynamic>{},
+        ) as Map<String, dynamic>;
       }
       node[parts.last] = e;
     }
@@ -468,8 +504,12 @@ class Repo {
     if (sha == null) throw GitError('Branch $name does not exist.');
     // refuse when the work tree has staged or unstaged changes
     final st = statusSync();
-    if (st.entries.any((e) => e.staged.isNotEmpty || e.worktree == 'M' || e.worktree == 'D')) {
-      throw GitError('You have uncommitted changes. Commit or discard them first.');
+    if (st.entries.any(
+      (e) => e.staged.isNotEmpty || e.worktree == 'M' || e.worktree == 'D',
+    )) {
+      throw GitError(
+        'You have uncommitted changes. Commit or discard them first.',
+      );
     }
     await _checkoutCommit(sha, branch: name);
   }
@@ -492,14 +532,21 @@ class Repo {
       try {
         final s = FileStat.statSync(abs);
         if (s.type == FileSystemEntityType.link) {
-          work[rel] = ('120000', store.blobSha(utf8.encode(Link(abs).targetSync())));
+          work[rel] = (
+            '120000',
+            store.blobSha(utf8.encode(Link(abs).targetSync())),
+          );
         } else {
           work[rel] = ('100644', store.blobSha(File(abs).readAsBytesSync()));
         }
       } catch (_) {}
     });
     final entries = <GitStatusEntry>[];
-    final paths = <String>{...headTree.keys, ...idx.entries.map((e) => e.path), ...work.keys};
+    final paths = <String>{
+      ...headTree.keys,
+      ...idx.entries.map((e) => e.path),
+      ...work.keys,
+    };
     final sorted = paths.toList()..sort();
     for (final p in sorted) {
       final h = headTree[p];
@@ -524,7 +571,12 @@ class Repo {
       if (staged.isEmpty && worktree.isEmpty) continue;
       entries.add(GitStatusEntry(p, staged, worktree));
     }
-    return GitStatus(branch: currentBranch, entries: entries, ahead: 0, behind: 0);
+    return GitStatus(
+      branch: currentBranch,
+      entries: entries,
+      ahead: 0,
+      behind: 0,
+    );
   }
 
   void _scanWorkTreeSync(void Function(String rel, bool isDir) visit) {
@@ -578,11 +630,13 @@ class Repo {
       if (mode == '120000') {
         idx.upsert(IndexEntry.synthetic(p, sha, 0xA000));
       } else if (File(abs).existsSync()) {
-        idx.upsert(IndexEntry.fromFile(abs, p, sha,
-            mode == '100755' ? 0x81ED : 0x81A4));
+        idx.upsert(
+          IndexEntry.fromFile(abs, p, sha, mode == '100755' ? 0x81ED : 0x81A4),
+        );
       } else {
-        idx.upsert(IndexEntry.synthetic(p, sha,
-            mode == '100755' ? 0x81ED : 0x81A4));
+        idx.upsert(
+          IndexEntry.synthetic(p, sha, mode == '100755' ? 0x81ED : 0x81A4),
+        );
       }
     }
     idx.save();
@@ -610,8 +664,11 @@ class Repo {
   // ---------------------------------------------------------------- network
 
   /// Fetches [remote] into refs/remotes. Returns the fetched refs.
-  Future<Map<String, String>> fetch(String remote,
-      {t.GitAuth? auth, void Function(String)? onProgress}) async {
+  Future<Map<String, String>> fetch(
+    String remote, {
+    t.GitAuth? auth,
+    void Function(String)? onProgress,
+  }) async {
     final url = remoteUrl(remote);
     if (url == null) throw GitError('No remote "$remote" configured.');
     final parsed = t.GitUrl.parse(url, auth: auth);
@@ -619,7 +676,8 @@ class Repo {
     try {
       onProgress?.call('Connecting…');
       final adv = await session.startUploadPack();
-      if (adv.refs.isEmpty) throw GitError('Remote has no refs (empty repository?).');
+      if (adv.refs.isEmpty)
+        throw GitError('Remote has no refs (empty repository?).');
       final caps = <String>{'agent=TermCode/1.0'};
       if (adv.capabilities.contains('ofs-delta')) caps.add('ofs-delta');
 
@@ -649,9 +707,12 @@ class Repo {
       final (_, pack) = t.splitFetchResponse(res);
       if (pack.length > 12) {
         onProgress?.call('Unpacking ${pack.length ~/ 1024} KB…');
-        indexPack(gitDir, pack,
-            externalBase: (sha) => readObject(sha)?.data,
-            externalType: (sha) => readObject(sha)?.type);
+        indexPack(
+          gitDir,
+          pack,
+          externalBase: (sha) => readObject(sha)?.data,
+          externalType: (sha) => readObject(sha)?.type,
+        );
         _packs.clear();
         _ensurePacks();
       }
@@ -659,7 +720,10 @@ class Repo {
       final updated = <String, String>{};
       for (final r in adv.refs) {
         if (!r.name.startsWith('refs/heads/')) continue;
-        refs.writeRef('refs/remotes/$remote/${r.name.substring('refs/heads/'.length)}', r.sha);
+        refs.writeRef(
+          'refs/remotes/$remote/${r.name.substring('refs/heads/'.length)}',
+          r.sha,
+        );
         updated[r.name] = r.sha;
       }
       final head = adv.head;
@@ -683,7 +747,9 @@ class Repo {
       for (final e in Directory(dir).listSync(followLinks: false)) {
         final n = e.path.split('/').last;
         if (n == '.git') continue;
-        throw GitError('"${dir.split('/').last}" is not empty. Pick another folder.');
+        throw GitError(
+          '"${dir.split('/').last}" is not empty. Pick another folder.',
+        );
       }
       repo = init(dir, defaultBranch: defaultBranch);
       repo.remoteAdd(url);
@@ -694,7 +760,9 @@ class Repo {
     // find the remote default branch: the tracking ref matching origin/HEAD
     final headSha = repo.refs.readRef('refs/remotes/origin/HEAD');
     var branch = <String, String>{};
-    for (final e in Directory('${repo.gitDir}/refs/remotes/origin').listSync()) {
+    for (final e in Directory(
+      '${repo.gitDir}/refs/remotes/origin',
+    ).listSync()) {
       final n = e.path.split('/').last;
       if (n == 'HEAD') continue;
       final sha = File(e.path).readAsStringSync().trim();
@@ -709,12 +777,16 @@ class Repo {
   }
 
   /// Fast-forward pull. Throws when the branches diverged.
-  Future<void> pull({t.GitAuth? auth, void Function(String)? onProgress}) async {
+  Future<void> pull({
+    t.GitAuth? auth,
+    void Function(String)? onProgress,
+  }) async {
     final remote = 'origin';
     onProgress?.call('Fetching…');
     await fetch(remote, auth: auth, onProgress: onProgress);
     final branch = currentBranch;
-    if (branch == '(detached)') throw GitError('Cannot pull in detached HEAD state.');
+    if (branch == '(detached)')
+      throw GitError('Cannot pull in detached HEAD state.');
     final remoteSha = refs.readRef('refs/remotes/$remote/$branch');
     if (remoteSha == null) {
       throw GitError('Remote has no branch "$branch".');
@@ -732,8 +804,9 @@ class Repo {
     // fast-forward only
     if (!_isAncestor(local, remoteSha)) {
       throw GitError(
-          'Branches diverged: fast-forward pull is not possible. '
-          'Commit your work or reset to the remote branch.');
+        'Branches diverged: fast-forward pull is not possible. '
+        'Commit your work or reset to the remote branch.',
+      );
     }
     onProgress?.call('Updating files…');
     await _checkoutCommit(remoteSha, branch: branch);
@@ -808,7 +881,8 @@ class Repo {
       // objects to send: everything reachable from localSha minus everything
       // reachable from the remote tip we know about
       final exclude = <String>{};
-      if (oldSha != '0000000000000000000000000000000000000000' && hasObject(oldSha)) {
+      if (oldSha != '0000000000000000000000000000000000000000' &&
+          hasObject(oldSha)) {
         _collectReachable(oldSha, exclude);
       }
       final objects = <GitObject>[];
@@ -837,7 +911,9 @@ class Repo {
         if (v != 'ok') errs[ref] = v;
       });
       if (errs.isNotEmpty) {
-        throw GitError(errs.entries.map((e) => '${e.key}: ${e.value}').join('\n'));
+        throw GitError(
+          errs.entries.map((e) => '${e.key}: ${e.value}').join('\n'),
+        );
       }
       if (setUpstream) {
         final c = config;
@@ -915,7 +991,9 @@ class Repo {
         final h = files[path];
         if (h != null) {
           final o = readObject(h.$2);
-          headContent = o == null ? '' : utf8.decode(o.data, allowMalformed: true);
+          headContent = o == null
+              ? ''
+              : utf8.decode(o.data, allowMalformed: true);
         }
       }
     }
@@ -928,9 +1006,13 @@ class Repo {
     String b;
     if (staged) {
       a = headContent ?? '';
-      b = indexBytes == null ? '' : utf8.decode(indexBytes, allowMalformed: true);
+      b = indexBytes == null
+          ? ''
+          : utf8.decode(indexBytes, allowMalformed: true);
     } else {
-      a = indexBytes == null ? (headContent ?? '') : utf8.decode(indexBytes, allowMalformed: true);
+      a = indexBytes == null
+          ? (headContent ?? '')
+          : utf8.decode(indexBytes, allowMalformed: true);
       final f = File('$workTree/$path');
       b = f.existsSync() ? f.readAsStringSync() : '';
     }
@@ -953,18 +1035,26 @@ class GitStatusEntry {
   final String staged; // '', 'A', 'M', 'D'
   final String worktree; // '', 'M', 'D', '?', 'U'
 
-  String get label => staged.isEmpty ? worktree : (worktree.isEmpty ? staged : '$staged$worktree');
+  String get label => staged.isEmpty
+      ? worktree
+      : (worktree.isEmpty ? staged : '$staged$worktree');
 }
 
 class GitStatus {
-  GitStatus({required this.branch, required this.entries, required this.ahead, required this.behind});
+  GitStatus({
+    required this.branch,
+    required this.entries,
+    required this.ahead,
+    required this.behind,
+  });
   final String branch;
   final List<GitStatusEntry> entries;
   final int ahead;
   final int behind;
 
   int get stagedCount => entries.where((e) => e.staged.isNotEmpty).length;
-  int get changedCount => entries.where((e) => e.worktree == 'M' || e.worktree == 'D').length;
+  int get changedCount =>
+      entries.where((e) => e.worktree == 'M' || e.worktree == 'D').length;
   int get untrackedCount => entries.where((e) => e.worktree == '?').length;
 }
 
@@ -991,7 +1081,8 @@ String unifiedDiff(String path, String a, String b) {
     pre++;
   }
   var suf = 0;
-  while (suf < al.length - pre && suf < bl.length - pre &&
+  while (suf < al.length - pre &&
+      suf < bl.length - pre &&
       al[al.length - 1 - suf] == bl[bl.length - 1 - suf]) {
     suf++;
   }
@@ -1043,7 +1134,9 @@ List<_DiffOp> _lcsDiff(List<String> a, List<String> b) {
     for (var j = m - 1; j >= 0; j--) {
       dp[i * w + j] = a[i] == b[j]
           ? dp[(i + 1) * w + j + 1] + 1
-          : (dp[(i + 1) * w + j] >= dp[i * w + j + 1] ? dp[(i + 1) * w + j] : dp[i * w + j + 1]);
+          : (dp[(i + 1) * w + j] >= dp[i * w + j + 1]
+                ? dp[(i + 1) * w + j]
+                : dp[i * w + j + 1]);
     }
   }
   final out = <_DiffOp>[];

@@ -6,18 +6,18 @@ enum RemoteKind { ftp, ftpsExplicit, ftpsImplicit, sftp }
 /// Per-protocol defaults (used by the connection form).
 extension RemoteKindDefaults on RemoteKind {
   int get defaultPort => switch (this) {
-        RemoteKind.ftp => 21,
-        RemoteKind.ftpsExplicit => 21,
-        RemoteKind.ftpsImplicit => 990,
-        RemoteKind.sftp => 22,
-      };
+    RemoteKind.ftp => 21,
+    RemoteKind.ftpsExplicit => 21,
+    RemoteKind.ftpsImplicit => 990,
+    RemoteKind.sftp => 22,
+  };
 
   String get label => switch (this) {
-        RemoteKind.ftp => 'FTP',
-        RemoteKind.ftpsExplicit => 'FTPS (explicit TLS)',
-        RemoteKind.ftpsImplicit => 'FTPS (implicit TLS)',
-        RemoteKind.sftp => 'SFTP (SSH)',
-      };
+    RemoteKind.ftp => 'FTP',
+    RemoteKind.ftpsExplicit => 'FTPS (explicit TLS)',
+    RemoteKind.ftpsImplicit => 'FTPS (implicit TLS)',
+    RemoteKind.sftp => 'SFTP (SSH)',
+  };
 }
 
 /// Where a [StorageSource] comes from.
@@ -60,54 +60,56 @@ class FtpConnection {
   String get kindLabel => kind.label;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'host': host,
-        'port': port,
-        'user': user,
-        'password': password,
-        'passive': passive,
-        'rootPath': rootPath,
-        'kind': kind.name,
-        'acceptBadCertificate': acceptBadCertificate,
-        'privateKeyPem': privateKeyPem,
-        'keyPassphrase': keyPassphrase,
-        'hostKey': hostKey,
-      };
+    'id': id,
+    'name': name,
+    'host': host,
+    'port': port,
+    'user': user,
+    'password': password,
+    'passive': passive,
+    'rootPath': rootPath,
+    'kind': kind.name,
+    'acceptBadCertificate': acceptBadCertificate,
+    'privateKeyPem': privateKeyPem,
+    'keyPassphrase': keyPassphrase,
+    'hostKey': hostKey,
+  };
 
   factory FtpConnection.fromJson(Map<String, dynamic> j) => FtpConnection(
-        id: j['id'] as String,
-        name: j['name'] as String? ?? 'FTP',
-        host: j['host'] as String? ?? '',
-        port: (j['port'] as num?)?.toInt() ?? 21,
-        user: j['user'] as String? ?? 'anonymous',
-        password: j['password'] as String? ?? '',
-        passive: j['passive'] as bool? ?? true,
-        rootPath: j['rootPath'] as String? ?? '/',
-        kind: RemoteKind.values
+    id: j['id'] as String,
+    name: j['name'] as String? ?? 'FTP',
+    host: j['host'] as String? ?? '',
+    port: (j['port'] as num?)?.toInt() ?? 21,
+    user: j['user'] as String? ?? 'anonymous',
+    password: j['password'] as String? ?? '',
+    passive: j['passive'] as bool? ?? true,
+    rootPath: j['rootPath'] as String? ?? '/',
+    kind:
+        RemoteKind.values
             .where((k) => k.name == (j['kind'] as String?))
-            .firstOrNull ?? RemoteKind.ftp,
-        acceptBadCertificate: j['acceptBadCertificate'] as bool? ?? false,
-        privateKeyPem: j['privateKeyPem'] as String? ?? '',
-        keyPassphrase: j['keyPassphrase'] as String? ?? '',
-        hostKey: j['hostKey'] as String? ?? '',
-      );
+            .firstOrNull ??
+        RemoteKind.ftp,
+    acceptBadCertificate: j['acceptBadCertificate'] as bool? ?? false,
+    privateKeyPem: j['privateKeyPem'] as String? ?? '',
+    keyPassphrase: j['keyPassphrase'] as String? ?? '',
+    hostKey: j['hostKey'] as String? ?? '',
+  );
 
   FtpConnection copyWith({String? name, int? port}) => FtpConnection(
-        id: id,
-        name: name ?? this.name,
-        host: host,
-        port: port ?? this.port,
-        user: user,
-        password: password,
-        passive: passive,
-        rootPath: rootPath,
-        kind: kind,
-        acceptBadCertificate: acceptBadCertificate,
-        hostKey: hostKey,
-        privateKeyPem: privateKeyPem,
-        keyPassphrase: keyPassphrase,
-      );
+    id: id,
+    name: name ?? this.name,
+    host: host,
+    port: port ?? this.port,
+    user: user,
+    password: password,
+    passive: passive,
+    rootPath: rootPath,
+    kind: kind,
+    acceptBadCertificate: acceptBadCertificate,
+    hostKey: hostKey,
+    privateKeyPem: privateKeyPem,
+    keyPassphrase: keyPassphrase,
+  );
 }
 
 /// A place the user can browse: internal storage, a saved remote, demo storage.

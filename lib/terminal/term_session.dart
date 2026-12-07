@@ -12,7 +12,7 @@ import '../config/app_paths.dart';
 /// raw /system/bin/sh is the fallback.
 class TermSession extends ChangeNotifier {
   TermSession(this.title, {this.label = 'sh', int maxLines = 10000})
-      : terminal = Terminal(maxLines: maxLines.clamp(500, 100000).toInt());
+    : terminal = Terminal(maxLines: maxLines.clamp(500, 100000).toInt());
 
   final String title;
   final String label;
@@ -31,7 +31,11 @@ class TermSession extends ChangeNotifier {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// Starts [argv] (executable + arguments) on a PTY in [cwd].
-  void start({required List<String> argv, required String cwd, Map<String, String> env = const {}}) {
+  void start({
+    required List<String> argv,
+    required String cwd,
+    Map<String, String> env = const {},
+  }) {
     if (!supported) {
       terminal.write('The terminal runs on the Android build.\r\n');
       return;
@@ -49,7 +53,8 @@ class TermSession extends ChangeNotifier {
           'COLORTERM': 'truecolor',
           'HOME': home,
           'LANG': 'en_US.UTF-8',
-          'PATH': '/system/bin:/system/xbin:/vendor/bin:${Platform.environment['PATH'] ?? ''}',
+          'PATH':
+              '/system/bin:/system/xbin:/vendor/bin:${Platform.environment['PATH'] ?? ''}',
           ...env,
         },
       );
@@ -88,7 +93,8 @@ class TermSession extends ChangeNotifier {
   /// (the default 80 columns causes the wrap bug otherwise).
   void syncSize() {
     final last = _syncSince;
-    if (last != null && DateTime.now().difference(last).inMilliseconds < 16) return;
+    if (last != null && DateTime.now().difference(last).inMilliseconds < 16)
+      return;
     _syncSince = DateTime.now();
     final p = _pty;
     if (p == null || !alive) return;
@@ -112,7 +118,8 @@ class TermSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  void key(TerminalKey k, {bool withCtrl = false}) => terminal.keyInput(k, ctrl: withCtrl);
+  void key(TerminalKey k, {bool withCtrl = false}) =>
+      terminal.keyInput(k, ctrl: withCtrl);
 
   void text(String s) => terminal.textInput(s);
 

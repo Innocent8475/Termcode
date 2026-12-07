@@ -23,33 +23,44 @@ class StatusRow extends StatelessWidget {
     final tab = s.active;
     final style = AppText.status.copyWith(color: c.muted);
     if (tab == null) {
-      return Row(children: [
-        if (s.gitBranch != null) _BranchBadge(s.gitBranch!),
-      ]);
+      return Row(
+        children: [if (s.gitBranch != null) _BranchBadge(s.gitBranch!)],
+      );
     }
     final lang = langForName(tab.name);
     return AnimatedBuilder(
       animation: tab.controller,
       builder: (context, _) {
         final sel = tab.controller.selection;
-        return Row(children: [
-          if (s.gitBranch != null) _BranchBadge(s.gitBranch!),
-          const SizedBox(width: 10),
-          Text('${lang.label} • UTF-8', style: style),
-          const Spacer(),
-          Pressable(
-            scale: 0.97,
-            onTap: () => showFileInfo(context),
-            builder: (_, _) => Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-              child: Row(children: [
-                Text('Ln ${sel.extentIndex + 1}, Col ${sel.extentOffset + 1}', style: style),
-                const SizedBox(width: 6),
-                Icon(IconsaxPlusBroken.arrow_up_2, size: 16, color: c.muted),
-              ]),
+        return Row(
+          children: [
+            if (s.gitBranch != null) _BranchBadge(s.gitBranch!),
+            const SizedBox(width: 10),
+            Text('${lang.label} • UTF-8', style: style),
+            const Spacer(),
+            Pressable(
+              scale: 0.97,
+              onTap: () => showFileInfo(context),
+              builder: (_, _) => Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                child: Row(
+                  children: [
+                    Text(
+                      'Ln ${sel.extentIndex + 1}, Col ${sel.extentOffset + 1}',
+                      style: style,
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      IconsaxPlusBroken.arrow_up_2,
+                      size: 16,
+                      color: c.muted,
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-        ]);
+          ],
+        );
       },
     );
   }
@@ -71,14 +82,19 @@ class _BranchBadge extends StatelessWidget {
           color: c.chip,
           borderRadius: context.rad('smallElement'),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(IconsaxPlusBroken.code_circle, size: 13, color: c.muted),
-          const SizedBox(width: 5),
-          Text(branch,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(IconsaxPlusBroken.code_circle, size: 13, color: c.muted),
+            const SizedBox(width: 5),
+            Text(
+              branch,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: AppText.status.copyWith(color: c.muted)),
-        ]),
+              style: AppText.status.copyWith(color: c.muted),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -89,23 +105,33 @@ void showFileInfo(BuildContext context) {
   final tab = s.active;
   if (tab == null) return;
   final lang = langForName(tab.name);
-  showAppSheet<void>(context, builder: (ctx) {
-    return SheetList(children: [
-      SheetLabel(tab.name),
-      DetailRow('Language', lang.label),
-      const DetailRow('Encoding', 'UTF-8'),
-      DetailRow('Lines', '${tab.controller.lineCount}'),
-      DetailRow('Characters', '${tab.controller.text.length}'),
-      DetailRow('Folder', dirName(tab.path)),
-      const SizedBox(height: 8),
-      SheetItem(
-        icon: IconsaxPlusBroken.arrow_right_3,
-        label: 'Go to line',
-        onTap: () {
-          Navigator.pop(ctx);
-          goToLineFlow(context);
-        },
-      ),
-    ]);
-  });
+  final text = tab.controller.text;
+  final words = text.trim().isEmpty
+      ? 0
+      : text.trim().split(RegExp(r'\s+')).length;
+  showAppSheet<void>(
+    context,
+    builder: (ctx) {
+      return SheetList(
+        children: [
+          SheetLabel(tab.name),
+          DetailRow('Language', lang.label),
+          const DetailRow('Encoding', 'UTF-8'),
+          DetailRow('Lines', '${tab.controller.lineCount}'),
+          DetailRow('Words', '$words'),
+          DetailRow('Characters', '${text.length}'),
+          DetailRow('Folder', dirName(tab.path)),
+          const SizedBox(height: 8),
+          SheetItem(
+            icon: IconsaxPlusBroken.arrow_right_3,
+            label: 'Go to line',
+            onTap: () {
+              Navigator.pop(ctx);
+              goToLineFlow(context);
+            },
+          ),
+        ],
+      );
+    },
+  );
 }

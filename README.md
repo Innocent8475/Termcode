@@ -1,103 +1,152 @@
+<p align="center">
+  <img src="docs/screenshot-editor.jpg" width="280" alt="TermCode editing a Dart file" />
+</p>
+
 # TermCode
 
-A VS Code style editor for Android: internal storage, FTP/FTPS/SFTP, real Git
-(built in, no external app needed), HTML/Markdown preview and a real Ubuntu
-terminal via proot.
+A code editor and Linux terminal for Android. Open a folder from device
+storage or FTP/FTPS/SFTP, edit with a real code editor, commit with real
+Git, run it all inside a built-in Ubuntu container — no root needed.
 
-## Setup
-```
+One app, everything on your phone:
+
+| | |
+| --- | --- |
+| **Editor** | 25+ languages, autocomplete, code folding, find/replace, multi-tab, comment toggle, duplicate line, sort lines, case ops, pinch-to-zoom |
+| **Files** | Full file manager: internal storage, FTP/FTPS, SFTP and the Ubuntu container — copy, cut, paste and delete *across* storages in any direction |
+| **Git** | Pure Dart: init/clone, stage, diff, commit, branches, history, push/pull over smart HTTP and SSH |
+| **Terminal** | bash in a real Ubuntu 22.04 userland (proot), multiple sessions, Termux-style storage links |
+| **Preview** | HTML/Markdown/SVG in a WebView: live reload, desktop/mobile layout, eruda console, open in browser |
+
+TermCode is for working on real projects on a phone: pick a folder, get a
+sidebar tree, a tab strip, a status row and a command palette — the whole
+workflow, not a toy.
+
+## Get it
+
+Prebuilt APKs are on the [releases](../../releases) page. The app is
+Android-only by design: the terminal (PTY), the Ubuntu container and the
+preview server need dart:io, FFI and background processes a web build cannot
+offer.
+
+## Build from source
+
+Requirements: the [Flutter SDK](https://docs.flutter.dev/get-started/install)
+(stable channel) and an Android device or emulator.
+
+```sh
 flutter pub get
-flutter run          # android device / emulator
+flutter run              # debug, on a connected device
+flutter build apk        # release APK (unsigned debug key by default)
 ```
-The `android/` folder ships complete: manifest permissions, the MainActivity
-env channel and the proot binaries (jniLibs) are all included. The UI font
-(Cabinet Grotesk, free) and nine code fonts are bundled.
-`sh tool/android_setup.sh` only re-applies everything if you ever regenerate
-`android/` with `flutter create`.
 
-Android only: the terminal (flutter_pty), the Ubuntu container and the preview
-server need dart:io / FFI, so there is no web build.
+Everything needed ships in the repo: Android manifest, MainActivity and the
+proot binaries under `android/app/src/main/jniLibs` (arm64, arm, x86_64), the
+UI font, nine bundled code fonts and the two vendored packages
+(`packages/re_editor`, `packages/xterm`). No extra setup step.
 
-## What is in
-- Editor (re_editor): 25+ languages, autocomplete, folding, find/replace,
-  comment toggle, scrollable key bar.
-- Storage: internal (All files access), FTP/FTPS (own client, passive mode,
-  explicit + implicit TLS, MLSD/LIST) and SFTP (SSH, password or private key).
-- Git, built in: works on the folder you have open. No `.git` there yet? The
-  Git panel offers Initialize / Clone. Then: stage, unstage, discard, diff,
-  commit, branches, history, push and pull — clone/fetch/push speak smart HTTP
-  and SSH (git@… or ssh:// URLs, password or key). Everything is pure Dart;
-  commits made here are byte-perfect and verified with real git.
-- Terminal: bash inside an Ubuntu 22.04 container (proot + loader bundled in
-  the APK, rootfs downloaded on first open, ~26 MB). Your storage is mounted
-  at /shared and also at /storage/emulated/0 (what Termux users expect), and
-  the Ubuntu home itself is browsable in the app:
-  Open from → Ubuntu (app-private, other apps can't see it; symlinks show —
-  including the shared → internal storage link). Terminal processes start
-  only while the terminal drawer is open and end when it closes; while a
-  session runs, a quiet foreground-service notification keeps the app (and
-  every shell in it) alive in the background, and reopening after an
-  accidental close restores the tabs with their scrollback. Multiple
-  concurrent sessions run in tabs; long-press a folder → "Open in Terminal"
-  starts a shell right in it, and selected text gets copy/paste/select-all
-  actions.
-  The rootfs unpacker understands PAX/GNU tar records (no "PaxHeaders" junk
-  is ever extracted), validates key files and modes before the container is
-  marked ready, and unpacks in a background isolate with live progress.
-  proot runs with --link2symlink because Android SELinux denies apps the
-  link(2) syscall dpkg uses for its status database backup — with it, apt,
-  dpkg and the toolchain behave exactly like on a real system. Until Ubuntu
-  is installed the terminal shows the installer. The rootfs
-  lives in the app's internal storage (/data/data/<package>/files) — the
-  shared Android/data folder is noexec and case-insensitive, so proot can't
-  run from there. To keep executing binaries from internal storage the app
-  targets API 28 (Android 10+ blocks that for API 29+ targets — the same
-  reason Termux targets 28); compileSdk stays current. Storage access uses
-  "All files access" (the classic one-tap permission is the fallback on
-  Android 10-). Long terminal lines wrap whole words by default (word wrap
-  can be turned off in Settings → Terminal → Long lines).
-- Images and videos open in viewer tabs in the editor area (zoom/pan for
-  images, play/seek for videos); the editor's tab strip scrolls to keep the
-  last opened file visible.
-- The terminal font (family, weight, size), the editor font weight and the
-  code font are configurable in Settings; the terminal can follow the app's
-  monospace font or use any bundled code font.
-- Preview: local HTTP server + WebView for HTML/SVG/Markdown, reload on save,
-  console, device widths.
-- JSON driven UI: `assets/config/app_config.json` (radii, sizes, spacing,
-  motion), `assets/themes/*.json`. Editable copies live in the app's private
-  folder (`/data/data/<package>/files/config` and `/themes`, reached via
-  Open from → Ubuntu → up, or `adb shell run-as`); About > Reload applies
-  them.
-
-## Layout
+```sh
+flutter test             # unit tests
+flutter analyze          # lint (CI runs both)
 ```
-lib/config     app_config (JSON), app_paths, config_service, native_env
-lib/theme      colours, text, theme builder, editor_fonts
-lib/storage    FileService, Local, Memory, FTP(S) client + service, SFTP, models
+
+## Highlights
+
+### Editor that behaves like an editor
+re_editor under the hood: autocomplete with language keywords, folding from
+the gutter, find and replace, per-language comment tokens, smart bracket
+closing. Pinch anywhere to zoom the font (10–24 pt). Long-press a selection
+for the mobile toolbar. Slim scrollbars that fade in only while scrolling,
+like mobile editors should. Files, sessions and unsaved text survive an app
+restart.
+
+### File manager across every storage
+Browse internal storage, any number of FTP/FTPS/SFTP servers and the Ubuntu
+container home in one file manager — with files *and* folders, multi-select,
+new file/folder, rename, delete, and copy/cut/paste between storages in any
+direction (storage → FTP, SFTP → Ubuntu, anything → anywhere). Symlinks get
+an arrow badge; `~/storage/downloads` in the container opens the real phone
+folders through them.
+
+### Real Git, pure Dart
+The Git panel works on the folder you have open — no external app, no
+server. Stage, unstage, discard, diff, commit, switch branches, browse
+history, clone, push and pull (smart HTTP or SSH, password or key).
+Commits are byte-perfect against real `git` — the object model, index and
+pack handling are implemented in `lib/git/`.
+
+### A terminal that is actually a terminal
+bash inside a genuine Ubuntu 22.04 userland via proot (binaries bundled in
+the APK; ~26 MB rootfs downloaded on first open, checksum-verified and
+resumable). Your phone storage is mounted inside the container at the paths
+Termux users expect — `/sdcard`, `/storage/emulated/0`, `~/storage/*` — so
+`cd ~/storage/downloads && git clone …` just works. `apt update && apt
+install nodejs git` gives you a real toolchain.
+
+Multiple sessions, either as tabs in the editor area (default) or a bottom
+drawer (Settings → Terminal). Minimizing never kills the shells: a quiet
+foreground service keeps the process alive in the background, and sessions
+with their scrollback are restored after a crash or accidental swipe.
+Long-press a folder → "Open in Terminal" starts a shell right in it.
+
+### Preview like a small browser
+A local HTTP server serves the open file (also from FTP) in a WebView:
+progress bar, back/forward stack, reload-on-save, a browser-style error page
+for real failures (subresource noise is ignored), phone/desktop layout, the
+[eruda](https://github.com/liriliri/eruda) web console with one tap, and
+"open in the system browser".
+
+### JSON-driven design
+Radii, sizes, spacing and motion live in `assets/config/app_config.json`;
+every colour in `assets/themes/*.json` (five themes ship). Editable copies
+land in the app's private folder on first run — Settings → About → "Reload"
+applies changes without a rebuild.
+
+## Project layout
+
+```
+lib/config     app_config (JSON-driven UI), paths, config service
+lib/theme      colours, text styles, theme builder, editor fonts
+lib/storage    FileService seam: Local, FTP(S) client + service, SFTP, models
 lib/git        pure-Dart git: objects, index, refs, pack, repo, transport
-lib/preview    local HTTP server, markdown page
-lib/terminal   TermSession (pty + xterm), UbuntuService (proot container),
-               TermKeepAlive (foreground service channel)
-lib/state      AppState, Settings
-lib/widgets    shared UI parts
-lib/screens    workspace, sidebar, editor, git panel, preview, onboarding,
-               palette, browser, settings/*, terminal drawer
+lib/preview    local HTTP server, markdown page, eruda hook
+lib/terminal   pty session, Ubuntu container service, keep-alive channel
+lib/state      AppState (one ChangeNotifier), Settings
+lib/screens    workspace, sidebar, editor, git panel, preview, palette,
+               file manager, terminal, settings/*
+packages/      vendored forks: re_editor, xterm (see forks/README notes)
 android/       manifest, MainActivity (env + keep-alive channels),
-               TermKeepAliveService, jniLibs (proot + loader
-               + libtalloc + libandroid-shmem for arm64/arm/x86_64)
+               TermKeepAliveService, jniLibs (proot, loader, libtalloc,
+               libandroid-shmem for arm64/arm/x86_64)
 ```
 
-## Git details
-- The Git panel is the third tab in the sidebar; the status bar shows the
-  branch. Identity and remote login live in Settings > Git.
-- `http://` remotes need no login for public repos; private ones want
-  username + token (Settings > Git). `git@github.com:owner/repo.git` URLs
-  use the SSH key pasted there.
-- Tested against real git: init/add/commit (git fsck clean, git status parity
-  for all XY codes), branch/checkout, clone/pull/push over a real smart HTTP
-  server, pack round-trips that real git unpacks.
+The two vendored forks exist because upstream lacked a `fontWeight` field
+in `CodeEditorStyle` and word-boundary wrapping in the terminal — both are
+small, commented patches; upstreaming is a long-term goal.
 
-## Notes
-- FTP/Git passwords are stored in plain shared_preferences (device-local).
-- The Ubuntu container is removed via Settings > Terminal > Remove Ubuntu.
+## FAQ
+
+**Why targetSdk 28?** The Ubuntu rootfs must be *executed* from the app's
+internal storage (`/data/data`), and Android 10+ SELinux blocks that for apps
+targeting API 29+ (the W^X rule). Termux ships for the same reason with
+targetSdk 28. TermCode is distributed as a direct APK, not through Google
+Play, so the Play targetSdk requirement does not apply.
+
+**Where do my FTP/Git passwords live?** In the app's private storage
+(`shared_preferences`), never uploaded anywhere. On Android no other app can
+read them; on a rooted device, treat them as readable.
+
+**How is the Ubuntu container removed?** Settings → Terminal →
+"Remove Ubuntu" deletes the rootfs; nothing else is touched.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). `flutter analyze` and `flutter test`
+must pass — both are quick.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE). The bundled code fonts keep their own
+licences (SIL OFL / MIT / public domain, listed in
+`assets/fonts/README.txt`); the UI font Cabinet Grotesk is free for use.
+eruda is loaded from a CDN at runtime and is not bundled (MIT, Liriliri).

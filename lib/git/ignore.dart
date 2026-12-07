@@ -98,7 +98,9 @@ class IgnoreMatcher {
     if (relDir.isEmpty) return _rootRules;
     return _dirRules.putIfAbsent(relDir, () {
       final parts = relDir.split('/');
-      final parent = parts.length == 1 ? '' : parts.sublist(0, parts.length - 1).join('/');
+      final parent = parts.length == 1
+          ? ''
+          : parts.sublist(0, parts.length - 1).join('/');
       final own = _load('$workTree/$relDir/.gitignore');
       return [..._rulesFor(parent), ...own];
     });

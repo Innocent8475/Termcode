@@ -3,7 +3,12 @@ import 'file_service.dart';
 import 'fs_entry.dart';
 
 /// Copy a file or folder between any two services (local <-> FTP both ways).
-Future<void> copyAcross(FileService from, String src, FileService to, String dest) async {
+Future<void> copyAcross(
+  FileService from,
+  String src,
+  FileService to,
+  String dest,
+) async {
   if (identical(from, to)) {
     await from.copy(src, dest);
     return;

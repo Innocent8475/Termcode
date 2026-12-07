@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:markdown/markdown.dart' as md;
+
 import 'dart:ui' show Color;
 
 import '../theme/app_colors.dart';
@@ -63,7 +64,8 @@ class PreviewServer {
       }
       var path = segs.isEmpty ? root : joinPath(root, segs.join('/'));
       var bytes = await read(path);
-      if (bytes == null && (req.uri.path.endsWith('/') || extOf(baseName(path)).isEmpty)) {
+      if (bytes == null &&
+          (req.uri.path.endsWith('/') || extOf(baseName(path)).isEmpty)) {
         path = joinPath(path, 'index.html');
         bytes = await read(path);
       }
@@ -71,15 +73,22 @@ class PreviewServer {
         res
           ..statusCode = HttpStatus.notFound
           ..headers.contentType = ContentType.html
-          ..write(_page('Not found', '<h2>404</h2><p>${const HtmlEscape().convert(req.uri.path)} was not found in the project.</p>'));
+          ..write(
+            _page(
+              'Not found',
+              '<h2>404</h2><p>${const HtmlEscape().convert(req.uri.path)} was not found in the project.</p>',
+            ),
+          );
         await res.close();
         return;
       }
       final ext = extOf(baseName(path));
       res.headers.set('Cache-Control', 'no-store');
       if (ext == 'md' && req.uri.queryParameters.containsKey('__md')) {
-        final html = md.markdownToHtml(utf8.decode(bytes, allowMalformed: true),
-            extensionSet: md.ExtensionSet.gitHubFlavored);
+        final html = md.markdownToHtml(
+          utf8.decode(bytes, allowMalformed: true),
+          extensionSet: md.ExtensionSet.gitHubFlavored,
+        );
         res
           ..headers.contentType = ContentType.html
           ..write(_inject(_mdPage(baseName(path), html)));
@@ -115,12 +124,16 @@ class PreviewServer {
   String _inject(String html) {
     final i = html.toLowerCase().lastIndexOf('</body>');
     final tail = '$_reload$_eruda';
-    return i < 0 ? '$html$tail' : '${html.substring(0, i)}$tail${html.substring(i)}';
+    return i < 0
+        ? '$html$tail'
+        : '${html.substring(0, i)}$tail${html.substring(i)}';
   }
 
-  String _hex(Color c) => '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
+  String _hex(Color c) =>
+      '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
 
-  String _page(String title, String body) => '''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>$title</title><style>body{font-family:system-ui,sans-serif;background:${_hex(colors.bg)};color:${_hex(colors.ink)};padding:24px}</style></head><body>$body</body></html>''';
+  String _page(String title, String body) =>
+      '''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>$title</title><style>body{font-family:system-ui,sans-serif;background:${_hex(colors.bg)};color:${_hex(colors.ink)};padding:24px}</style></head><body>$body</body></html>''';
 
   String _mdPage(String title, String body) {
     final c = colors;

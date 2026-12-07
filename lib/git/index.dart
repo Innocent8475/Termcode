@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
-
 /// One row of .git/index (v2).
 class IndexEntry {
   IndexEntry({
@@ -23,7 +22,12 @@ class IndexEntry {
     required this.path,
   });
 
-  factory IndexEntry.fromFile(String absPath, String relPath, String sha, int mode) {
+  factory IndexEntry.fromFile(
+    String absPath,
+    String relPath,
+    String sha,
+    int mode,
+  ) {
     final st = FileStat.statSync(absPath);
     // Android storage: stat fields like dev/ino may be 0. Fine.
     return IndexEntry(
@@ -43,10 +47,21 @@ class IndexEntry {
     );
   }
 
-  factory IndexEntry.synthetic(String relPath, String sha, int mode) => IndexEntry(
-        ctimeSec: 0, ctimeNsec: 0, mtimeSec: 0, mtimeNsec: 0,
-        dev: 0, ino: 0, mode: mode, uid: 0, gid: 0, size: 0,
-        sha: sha, flags: 0, path: relPath,
+  factory IndexEntry.synthetic(String relPath, String sha, int mode) =>
+      IndexEntry(
+        ctimeSec: 0,
+        ctimeNsec: 0,
+        mtimeSec: 0,
+        mtimeNsec: 0,
+        dev: 0,
+        ino: 0,
+        mode: mode,
+        uid: 0,
+        gid: 0,
+        size: 0,
+        sha: sha,
+        flags: 0,
+        path: relPath,
       );
 
   int ctimeSec, ctimeNsec, mtimeSec, mtimeNsec, dev, ino, mode, uid, gid, size;
@@ -76,12 +91,17 @@ class GitIndex {
     if (!f.existsSync()) return;
     final data = f.readAsBytesSync();
     if (data.length < 12) return;
-    if (data[0] != _sig[0] || data[1] != _sig[1] || data[2] != _sig[2] || data[3] != _sig[3]) {
+    if (data[0] != _sig[0] ||
+        data[1] != _sig[1] ||
+        data[2] != _sig[2] ||
+        data[3] != _sig[3]) {
       throw const FormatException('unsupported .git/index signature');
     }
     final version = _u32(data, 4);
     if (version != 2) {
-      throw FormatException('unsupported .git/index version $version (v2 only)');
+      throw FormatException(
+        'unsupported .git/index version $version (v2 only)',
+      );
     }
     final count = _u32(data, 8);
     var i = 12;
@@ -108,12 +128,27 @@ class GitIndex {
         // v3+ pathlen escape; also v4 has varint. v2 keeps flags small.
         pathEnd = data.indexOf(0, i + 62);
       }
-      final path = utf8.decode(data.sublist(i + 62, pathEnd), allowMalformed: true);
-      entries.add(IndexEntry(
-        ctimeSec: ctimeSec, ctimeNsec: ctimeNsec, mtimeSec: mtimeSec, mtimeNsec: mtimeNsec,
-        dev: dev, ino: ino, mode: mode, uid: uid, gid: gid, size: size,
-        sha: sha, flags: flags, path: path,
-      ));
+      final path = utf8.decode(
+        data.sublist(i + 62, pathEnd),
+        allowMalformed: true,
+      );
+      entries.add(
+        IndexEntry(
+          ctimeSec: ctimeSec,
+          ctimeNsec: ctimeNsec,
+          mtimeSec: mtimeSec,
+          mtimeNsec: mtimeNsec,
+          dev: dev,
+          ino: ino,
+          mode: mode,
+          uid: uid,
+          gid: gid,
+          size: size,
+          sha: sha,
+          flags: flags,
+          path: path,
+        ),
+      );
       // entry size padded to 8 bytes (with at least one NUL terminator)
       var len = pathEnd + 1 - start;
       if (len % 8 != 0) len += 8 - (len % 8);
@@ -122,8 +157,10 @@ class GitIndex {
     // (extensions + trailing sha are ignored on read)
   }
 
-  static int _u32(Uint8List d, int o) => ByteData.sublistView(d).getUint32(o, Endian.big);
-  static int _u16(Uint8List d, int o) => ByteData.sublistView(d).getUint16(o, Endian.big);
+  static int _u32(Uint8List d, int o) =>
+      ByteData.sublistView(d).getUint32(o, Endian.big);
+  static int _u16(Uint8List d, int o) =>
+      ByteData.sublistView(d).getUint16(o, Endian.big);
 
   IndexEntry? find(String path) {
     for (final e in entries) {
@@ -142,7 +179,8 @@ class GitIndex {
     }
   }
 
-  void removePath(String path) => entries.removeWhere((e) => e.path == path || e.path.startsWith('$path/'));
+  void removePath(String path) =>
+      entries.removeWhere((e) => e.path == path || e.path.startsWith('$path/'));
 
   void clear() => entries.clear();
 
@@ -175,14 +213,16 @@ class GitIndex {
       eb.add(shaBytes);
       final pathBytes = utf8.encode(e.path);
       final assumeValid = 0;
-      final flags = (assumeValid << 15) | (e.stage << 12) | (pathBytes.length & 0xFFF);
+      final flags =
+          (assumeValid << 15) | (e.stage << 12) | (pathBytes.length & 0xFFF);
       final f = ByteData(2);
       f.setUint16(0, flags, Endian.big);
       eb.add(f.buffer.asUint8List());
       eb.add(pathBytes);
       var len = 62 + pathBytes.length;
       const entryAlign = 8;
-      final paddedLen = ((len + 8) ~/ entryAlign) * entryAlign; // at least one NUL
+      final paddedLen =
+          ((len + 8) ~/ entryAlign) * entryAlign; // at least one NUL
       final pad = paddedLen - len;
       eb.add(Uint8List(pad));
       b.add(eb.takeBytes());

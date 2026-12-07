@@ -12,19 +12,19 @@ import '../utils/paths.dart';
 /// whole editor works on a remote folder.
 class FtpFileService implements FileService {
   FtpFileService(this.connection)
-      : _client = FtpClient(
-          host: connection.host,
-          port: connection.port,
-          user: connection.user,
-          password: connection.password,
-          security: switch (connection.kind) {
-            RemoteKind.ftp => FtpSecurity.plain,
-            RemoteKind.ftpsExplicit => FtpSecurity.explicit,
-            RemoteKind.ftpsImplicit => FtpSecurity.implicit,
-            _ => FtpSecurity.plain,
-          },
-          acceptBadCertificate: connection.acceptBadCertificate,
-        );
+    : _client = FtpClient(
+        host: connection.host,
+        port: connection.port,
+        user: connection.user,
+        password: connection.password,
+        security: switch (connection.kind) {
+          RemoteKind.ftp => FtpSecurity.plain,
+          RemoteKind.ftpsExplicit => FtpSecurity.explicit,
+          RemoteKind.ftpsImplicit => FtpSecurity.implicit,
+          _ => FtpSecurity.plain,
+        },
+        acceptBadCertificate: connection.acceptBadCertificate,
+      );
 
   final FtpConnection connection;
   final FtpClient _client;
@@ -35,7 +35,8 @@ class FtpFileService implements FileService {
   @override
   String get label => connection.name;
   @override
-  String get rootPath => connection.rootPath.isEmpty ? '/' : connection.rootPath;
+  String get rootPath =>
+      connection.rootPath.isEmpty ? '/' : connection.rootPath;
 
   Future<void> connect() async {
     await _client.connect();
@@ -61,7 +62,12 @@ class FtpFileService implements FileService {
         if (e.path == path || e.name == baseName(path)) return e;
       }
     } catch (_) {}
-    return FsEntry(path: path, name: baseName(path), isDir: false, size: await _client.size(path));
+    return FsEntry(
+      path: path,
+      name: baseName(path),
+      isDir: false,
+      size: await _client.size(path),
+    );
   }
 
   @override
@@ -81,7 +87,8 @@ class FtpFileService implements FileService {
   }
 
   @override
-  Future<void> writeText(String path, String text) => writeBytes(path, utf8.encode(text));
+  Future<void> writeText(String path, String text) =>
+      writeBytes(path, utf8.encode(text));
 
   @override
   Future<void> writeBytes(String path, List<int> bytes) async {

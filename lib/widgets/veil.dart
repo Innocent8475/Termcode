@@ -4,11 +4,11 @@ import '../theme/app_colors.dart';
 
 /// design.md §7.1: four-stop veil of the page colour (96% to 0%).
 LinearGradient veilGradient(Color bg, {bool fromTop = true}) => LinearGradient(
-      begin: fromTop ? Alignment.topCenter : Alignment.bottomCenter,
-      end: fromTop ? Alignment.bottomCenter : Alignment.topCenter,
-      colors: [bg.fade(0.96), bg.fade(0.80), bg.fade(0.36), bg.fade(0)],
-      stops: const [0, 0.45, 0.78, 1],
-    );
+  begin: fromTop ? Alignment.topCenter : Alignment.bottomCenter,
+  end: fromTop ? Alignment.bottomCenter : Alignment.topCenter,
+  colors: [bg.fade(0.96), bg.fade(0.80), bg.fade(0.36), bg.fade(0)],
+  stops: const [0, 0.45, 0.78, 1],
+);
 
 /// Header: veil of 92 + status-bar inset with the header row on top.
 class TopVeil extends StatelessWidget {
@@ -19,15 +19,20 @@ class TopVeil extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     final top = MediaQuery.paddingOf(context).top;
-    return Stack(children: [
-      IgnorePointer(
-        child: Container(
-          height: 92 + top,
-          decoration: BoxDecoration(gradient: veilGradient(c.bg)),
+    return Stack(
+      children: [
+        IgnorePointer(
+          child: Container(
+            height: 92 + top,
+            decoration: BoxDecoration(gradient: veilGradient(c.bg)),
+          ),
         ),
-      ),
-      Padding(padding: EdgeInsets.only(top: top), child: child),
-    ]);
+        Padding(
+          padding: EdgeInsets.only(top: top),
+          child: child,
+        ),
+      ],
+    );
   }
 }
 

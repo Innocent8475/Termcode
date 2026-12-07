@@ -15,12 +15,12 @@ class NativeEnv {
   /// Android ABI ("arm64-v8a") mapped to the Ubuntu rootfs arch
   /// ("arm64" / "arm" / "x86_64").
   static String? get ubuntuAbi => switch (abi) {
-        'arm64-v8a' => 'arm64',
-        'armeabi-v7a' => 'arm',
-        'x86_64' => 'x86_64',
-        null => null,
-        final a => a,
-      };
+    'arm64-v8a' => 'arm64',
+    'armeabi-v7a' => 'arm',
+    'x86_64' => 'x86_64',
+    null => null,
+    final a => a,
+  };
 
   static Future<void> init() async {
     try {

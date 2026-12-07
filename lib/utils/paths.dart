@@ -13,8 +13,7 @@ String dirName(String p) {
   return t.substring(0, i);
 }
 
-String joinPath(String a, String b) =>
-    a.endsWith('/') ? '$a$b' : '$a/$b';
+String joinPath(String a, String b) => a.endsWith('/') ? '$a$b' : '$a/$b';
 
 String extOf(String name) {
   final i = name.lastIndexOf('.');
@@ -39,6 +38,7 @@ String humanSize(int? bytes) {
   if (bytes == null) return '-';
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  if (bytes < 1024 * 1024 * 1024)
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }

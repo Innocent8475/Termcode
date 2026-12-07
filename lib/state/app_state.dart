@@ -18,6 +18,7 @@ import '../storage/memory_file_service.dart';
 import '../storage/models.dart';
 import '../storage/permission_service.dart';
 import '../storage/transfer.dart';
+
 import 'dart:io';
 
 import '../git/repo.dart';
@@ -36,8 +37,8 @@ class EditorTab {
 
   /// A media tab: no code editing, the editor area shows a viewer instead.
   EditorTab.media(this.path, this.viewer)
-      : controller = CodeLineEditingController.fromText(''),
-        savedText = '';
+    : controller = CodeLineEditingController.fromText(''),
+      savedText = '';
 
   final String path;
 
@@ -70,10 +71,41 @@ class SearchHit {
   final String preview;
 }
 
-const _ignoredDirs = {'.git', '.dart_tool', 'build', 'node_modules', '.gradle', '.idea', '.cache'};
+const _ignoredDirs = {
+  '.git',
+  '.dart_tool',
+  'build',
+  'node_modules',
+  '.gradle',
+  '.idea',
+  '.cache',
+};
 const _binaryExt = {
-  'png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'zip', 'apk', 'aab', 'jar', 'so', 'ttf',
-  'otf', 'pdf', 'mp3', 'mp4', 'mkv', 'class', 'dex', 'bin', 'gz', 'tar', '7z', 'woff', 'woff2',
+  'png',
+  'jpg',
+  'jpeg',
+  'gif',
+  'webp',
+  'ico',
+  'zip',
+  'apk',
+  'aab',
+  'jar',
+  'so',
+  'ttf',
+  'otf',
+  'pdf',
+  'mp3',
+  'mp4',
+  'mkv',
+  'class',
+  'dex',
+  'bin',
+  'gz',
+  'tar',
+  '7z',
+  'woff',
+  'woff2',
 };
 
 bool isBinaryExt(String ext) => _binaryExt.contains(ext);
@@ -102,18 +134,26 @@ String? mediaViewerFor(String path) {
 
 /// All app state in one ChangeNotifier (no extra state-management dependency).
 class AppState extends ChangeNotifier {
-  AppState._(this.prefs, this.config, this.themes, this.configErrors, this.settings)
-      : terminalFraction = config.space('terminalFraction');
+  AppState._(
+    this.prefs,
+    this.config,
+    this.themes,
+    this.configErrors,
+    this.settings,
+  ) : terminalFraction = config.space('terminalFraction');
 
   static Future<AppState> create() async {
     final prefs = await SharedPreferences.getInstance();
     final loaded = await ConfigService.load();
     final cfg = loaded.config;
-    final settings = await Settings.load(prefs, extra: {
-      'fontSize': cfg.val('editor', 'fontSize', 14.5),
-      'lineHeight': cfg.val('editor', 'fontHeight', 1.5),
-      'tabSize': cfg.val('editor', 'tabSize', 2),
-    });
+    final settings = await Settings.load(
+      prefs,
+      extra: {
+        'fontSize': cfg.val('editor', 'fontSize', 14.5),
+        'lineHeight': cfg.val('editor', 'fontHeight', 1.5),
+        'tabSize': cfg.val('editor', 'tabSize', 2),
+      },
+    );
     final s = AppState._(prefs, cfg, loaded.themes, loaded.errors, settings);
     s._loadConnections();
     s._loadRecents();
@@ -131,7 +171,8 @@ class AppState extends ChangeNotifier {
   final Settings settings;
 
   // ---------------------------------------------------------------- platform
-  bool get realStorage => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool get realStorage =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   // ---------------------------------------------------------------- themes
   AppThemeDef themeFor(Brightness platform) {
@@ -150,7 +191,10 @@ class AppState extends ChangeNotifier {
 
   void selectTheme(AppThemeDef t) {
     settings.set('themeId', t.id);
-    settings.set(t.brightness == Brightness.dark ? 'darkThemeId' : 'lightThemeId', t.id);
+    settings.set(
+      t.brightness == Brightness.dark ? 'darkThemeId' : 'lightThemeId',
+      t.id,
+    );
     notifyListeners();
   }
 
@@ -185,13 +229,17 @@ class AppState extends ChangeNotifier {
     if (raw == null) return;
     try {
       for (final j in jsonDecode(raw) as List) {
-        connections.add(FtpConnection.fromJson(Map<String, dynamic>.from(j as Map)));
+        connections.add(
+          FtpConnection.fromJson(Map<String, dynamic>.from(j as Map)),
+        );
       }
     } catch (_) {}
   }
 
-  void _saveConnections() =>
-      prefs.setString('connections', jsonEncode(connections.map((c) => c.toJson()).toList()));
+  void _saveConnections() => prefs.setString(
+    'connections',
+    jsonEncode(connections.map((c) => c.toJson()).toList()),
+  );
 
   void saveConnection(FtpConnection c) {
     _ftp.remove(c.id)?.close();
@@ -213,37 +261,38 @@ class AppState extends ChangeNotifier {
   }
 
   List<StorageSource> get sources => [
-        if (realStorage) ...[
-          const StorageSource(
-            id: 'internal',
-            kind: SourceKind.internal,
-            label: 'Internal storage',
-            subtitle: '/storage/emulated/0',
-          ),
-          StorageSource(
-            id: 'ubuntu',
-            kind: SourceKind.ubuntu,
-            label: 'Ubuntu',
-            subtitle: ubuntu.ready
-                ? 'Terminal home · only this app can see it'
-                : 'Not installed — open the terminal to set it up',
-          ),
-        ] else
-          const StorageSource(
-            id: 'demo',
-            kind: SourceKind.demo,
-            label: 'Demo storage',
-            subtitle: 'In memory, for the web preview',
-          ),
-        for (final c in connections)
-          StorageSource(
-            id: 'ftp:${c.id}',
-            kind: SourceKind.ftp,
-            label: c.name,
-            subtitle: '${c.kind == RemoteKind.sftp ? 'sftp' : 'ftp'}://${c.host}:${c.port}',
-            connection: c,
-          ),
-      ];
+    if (realStorage) ...[
+      const StorageSource(
+        id: 'internal',
+        kind: SourceKind.internal,
+        label: 'Internal storage',
+        subtitle: '/storage/emulated/0',
+      ),
+      StorageSource(
+        id: 'ubuntu',
+        kind: SourceKind.ubuntu,
+        label: 'Ubuntu',
+        subtitle: ubuntu.ready
+            ? 'Terminal home · only this app can see it'
+            : 'Not installed — open the terminal to set it up',
+      ),
+    ] else
+      const StorageSource(
+        id: 'demo',
+        kind: SourceKind.demo,
+        label: 'Demo storage',
+        subtitle: 'In memory, for the web preview',
+      ),
+    for (final c in connections)
+      StorageSource(
+        id: 'ftp:${c.id}',
+        kind: SourceKind.ftp,
+        label: c.name,
+        subtitle:
+            '${c.kind == RemoteKind.sftp ? 'sftp' : 'ftp'}://${c.host}:${c.port}',
+        connection: c,
+      ),
+  ];
 
   FileService serviceFor(StorageSource s) {
     switch (s.kind) {
@@ -253,30 +302,32 @@ class AppState extends ChangeNotifier {
         // Browses the container's /root directly — same files the terminal
         // sees. Needs no storage permission: the files belong to the app.
         return _ubuntuFs ??= LocalFileService(
-              rootPath: ubuntu.home,
-              id: 'ubuntu',
-              label: 'Ubuntu',
-            );
+          rootPath: ubuntu.home,
+          id: 'ubuntu',
+          label: 'Ubuntu',
+        );
       case SourceKind.demo:
         return _demo ??= MemoryFileService();
       case SourceKind.ftp:
         final c = s.connection!;
         return _ftp.putIfAbsent(c.id, () {
           if (c.kind == RemoteKind.sftp) {
-            return SftpFileService(SshConnection(
-              host: c.host,
-              port: c.port,
-              user: c.user,
-              password: c.password,
-              privateKeyPem: c.privateKeyPem.isEmpty ? null : c.privateKeyPem,
-              keyPassphrase: c.keyPassphrase.isEmpty ? null : c.keyPassphrase,
-              acceptAnyHostKey: c.acceptBadCertificate,
-              hostKeyFingerprint: c.hostKey.isEmpty ? null : c.hostKey,
-              onHostKeySeen: (fp) {
-                c.hostKey = fp;
-                _saveConnections();
-              },
-            ));
+            return SftpFileService(
+              SshConnection(
+                host: c.host,
+                port: c.port,
+                user: c.user,
+                password: c.password,
+                privateKeyPem: c.privateKeyPem.isEmpty ? null : c.privateKeyPem,
+                keyPassphrase: c.keyPassphrase.isEmpty ? null : c.keyPassphrase,
+                acceptAnyHostKey: c.acceptBadCertificate,
+                hostKeyFingerprint: c.hostKey.isEmpty ? null : c.hostKey,
+                onHostKeySeen: (fp) {
+                  c.hostKey = fp;
+                  _saveConnections();
+                },
+              ),
+            );
           }
           return FtpFileService(c);
         });
@@ -304,7 +355,9 @@ class AppState extends ChangeNotifier {
     if (raw == null) return;
     try {
       for (final j in jsonDecode(raw) as List) {
-        recents.add(RecentProject.fromJson(Map<String, dynamic>.from(j as Map)));
+        recents.add(
+          RecentProject.fromJson(Map<String, dynamic>.from(j as Map)),
+        );
       }
     } catch (_) {}
   }
@@ -313,12 +366,18 @@ class AppState extends ChangeNotifier {
     recents.removeWhere((r) => r.sourceId == fs.id && r.path == path);
     recents.insert(0, RecentProject(fs.id, path, _nameOf(fs, path)));
     if (recents.length > 12) recents.removeRange(12, recents.length);
-    prefs.setString('recents', jsonEncode(recents.map((r) => r.toJson()).toList()));
+    prefs.setString(
+      'recents',
+      jsonEncode(recents.map((r) => r.toJson()).toList()),
+    );
   }
 
   void removeRecent(RecentProject r) {
     recents.remove(r);
-    prefs.setString('recents', jsonEncode(recents.map((r) => r.toJson()).toList()));
+    prefs.setString(
+      'recents',
+      jsonEncode(recents.map((r) => r.toJson()).toList()),
+    );
     notifyListeners();
   }
 
@@ -336,7 +395,8 @@ class AppState extends ChangeNotifier {
   final Map<String, String> dirErrors = {};
   List<String>? _fileIndex;
 
-  String get projectName => (fs == null || root == null) ? '' : _nameOf(fs!, root!);
+  String get projectName =>
+      (fs == null || root == null) ? '' : _nameOf(fs!, root!);
   bool get hasProject => fs != null && root != null;
 
   Future<void> openProject(FileService service, String path) async {
@@ -384,21 +444,7 @@ class AppState extends ChangeNotifier {
     final showHidden = settings.b('showHidden') || fs?.id == 'ubuntu';
     final l = raw.where((e) => showHidden || !e.isHidden).toList();
     final by = settings.s('sortBy');
-    l.sort((a, b) {
-      if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
-      switch (by) {
-        case 'modified':
-          final c1 = (b.modified ?? DateTime(0)).compareTo(a.modified ?? DateTime(0));
-          if (c1 != 0) return c1;
-        case 'size':
-          final c2 = (b.size ?? 0).compareTo(a.size ?? 0);
-          if (c2 != 0) return c2;
-        case 'type':
-          final c3 = extOf(a.name).compareTo(extOf(b.name));
-          if (c3 != 0) return c3;
-      }
-      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    });
+    l.sort((a, b) => compareFsEntries(a, b, by));
     return l;
   }
 
@@ -493,7 +539,14 @@ class AppState extends ChangeNotifier {
           throw FsException('Binary files cannot be opened in the editor.');
         }
         final text = await f.readText(path);
-        final tab = EditorTab(path, CodeLineEditingController.fromText(text, CodeLineOptions(indentSize: settings.i('tabSize'))), text);
+        final tab = EditorTab(
+          path,
+          CodeLineEditingController.fromText(
+            text,
+            CodeLineOptions(indentSize: settings.i('tabSize')),
+          ),
+          text,
+        );
         // The dirty baseline is what the editor actually shows: re_editor
         // normalises line endings while parsing, so a raw-file baseline
         // made freshly opened files look "edited" right away.
@@ -507,7 +560,10 @@ class AppState extends ChangeNotifier {
     showTermTab = false; // opening a file shows the file, not the terminal
     final tab = tabs[i];
     if (line != null && !tab.isMedia) {
-      tab.controller.selection = CodeLineSelection.collapsed(index: line, offset: col ?? 0);
+      tab.controller.selection = CodeLineSelection.collapsed(
+        index: line,
+        offset: col ?? 0,
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         Future<void>.delayed(const Duration(milliseconds: 80), () {
           if (tabs.contains(tab)) tab.controller.makeCursorCenterIfInvisible();
@@ -533,7 +589,8 @@ class AppState extends ChangeNotifier {
     if (settings.b('autoSave')) {
       tab.autosave?.cancel();
       tab.autosave = Timer(const Duration(milliseconds: 800), () {
-        if (tabs.contains(tab) && tab.controller.text != tab.savedText) saveTab(tab);
+        if (tabs.contains(tab) && tab.controller.text != tab.savedText)
+          saveTab(tab);
       });
     }
   }
@@ -592,7 +649,10 @@ class AppState extends ChangeNotifier {
     if (tab.isMedia) return; // nothing to save in a viewer tab
     var text = tab.controller.text;
     if (settings.b('trimTrailing')) {
-      text = text.split('\n').map((l) => l.replaceFirst(RegExp(r'[ \t]+$'), '')).join('\n');
+      text = text
+          .split('\n')
+          .map((l) => l.replaceFirst(RegExp(r'[ \t]+$'), ''))
+          .join('\n');
     }
     if (settings.b('finalNewline') && text.isNotEmpty && !text.endsWith('\n')) {
       text = '$text\n';
@@ -614,13 +674,21 @@ class AppState extends ChangeNotifier {
   // ---------------------------------------------------------------- file operations
   FileClipboard? clip;
 
-  Future<String> uniqueName(String dir, String name, {bool copySuffix = false}) =>
-      _uniqueNameIn(fs!, dir, name, copySuffix: copySuffix);
+  Future<String> uniqueName(
+    String dir,
+    String name, {
+    bool copySuffix = false,
+  }) => _uniqueNameIn(fs!, dir, name, copySuffix: copySuffix);
 
-  Future<String> _uniqueNameIn(FileService f, String dir, String name,
-      {bool copySuffix = false}) async {
+  Future<String> _uniqueNameIn(
+    FileService f,
+    String dir,
+    String name, {
+    bool copySuffix = false,
+  }) async {
     var candidate = name;
-    if (!copySuffix && !await f.exists(joinPath(dir, candidate))) return candidate;
+    if (!copySuffix && !await f.exists(joinPath(dir, candidate)))
+      return candidate;
     final stem = stemOf(name);
     final ext = extOf(name);
     final dot = ext.isEmpty ? '' : '.$ext';
@@ -730,7 +798,11 @@ class AppState extends ChangeNotifier {
   }
 
   /// Copy files picked from another storage into [destDir] of the project.
-  Future<int> importPaths(FileService from, List<String> paths, String destDir) async {
+  Future<int> importPaths(
+    FileService from,
+    List<String> paths,
+    String destDir,
+  ) async {
     var n = 0;
     for (final p in paths) {
       final name = await uniqueName(destDir, baseName(p));
@@ -771,7 +843,11 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> searchProject(String query, {bool caseSensitive = false, bool regex = false}) async {
+  Future<void> searchProject(
+    String query, {
+    bool caseSensitive = false,
+    bool regex = false,
+  }) async {
     final token = ++_searchToken;
     if (!hasProject || query.isEmpty) {
       hits = const [];
@@ -781,7 +857,10 @@ class AppState extends ChangeNotifier {
     }
     RegExp? re;
     try {
-      re = RegExp(regex ? query : RegExp.escape(query), caseSensitive: caseSensitive);
+      re = RegExp(
+        regex ? query : RegExp.escape(query),
+        caseSensitive: caseSensitive,
+      );
     } catch (_) {
       hits = const [];
       searching = false;
@@ -794,11 +873,14 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     var scanned = 0;
     await _walk(root!, (e) async {
-      if (isBinaryExt(extOf(e.name)) || (e.size ?? 0) > 1024 * 1024) return true;
+      if (isBinaryExt(extOf(e.name)) || (e.size ?? 0) > 1024 * 1024)
+        return true;
       String text;
       final open = tabs.where((t) => t.path == e.path);
       try {
-        text = open.isNotEmpty ? open.first.controller.text : await fs!.readText(e.path);
+        text = open.isNotEmpty
+            ? open.first.controller.text
+            : await fs!.readText(e.path);
       } catch (_) {
         return true;
       }
@@ -873,17 +955,24 @@ class AppState extends ChangeNotifier {
   /// host folder to start in (a tree folder via "Open in Terminal", or none
   /// for the container home). Returns null while Ubuntu is not set up yet —
   /// the drawer then shows the installer instead.
-  Future<TermSession?> newTerminal({String? cwd, bool showWelcome = true}) async {
+  Future<TermSession?> newTerminal({
+    String? cwd,
+    bool showWelcome = true,
+  }) async {
     if (!ubuntu.ready) return null;
     await ubuntu.ensureAndroidGroups();
     ubuntu.ensureStorageLinks();
-    final t = TermSession('${++_termCounter}',
-        label: 'bash',
-        maxLines: settings.i('termScrollback').clamp(500, 10000).toInt());
+    final t = TermSession(
+      '${++_termCounter}',
+      label: 'bash',
+      maxLines: settings.i('termScrollback').clamp(500, 10000).toInt(),
+    );
     t.terminal.wordWrapMode = settings.b('termWordWrap');
     t.start(
       argv: ubuntu.launchArgs(cwd: cwd),
-      cwd: Directory(cwd ?? ubuntu.home).existsSync() ? (cwd ?? ubuntu.home) : ubuntu.home,
+      cwd: Directory(cwd ?? ubuntu.home).existsSync()
+          ? (cwd ?? ubuntu.home)
+          : ubuntu.home,
       env: ubuntu.prootEnv(),
     );
     if (showWelcome) t.terminal.write(ubuntu.welcome);
@@ -916,7 +1005,8 @@ class AppState extends ChangeNotifier {
           t.terminal.write('${snap.trimRight()}\r\n');
         }
         t.terminal.write(
-            '\x1b[2m— session restored, the shell restarted —\x1b[0m\r\n\r\n');
+          '\x1b[2m— session restored, the shell restarted —\x1b[0m\r\n\r\n',
+        );
         t.terminal.write(ubuntu.welcome);
       }
     } catch (_) {}
@@ -980,7 +1070,9 @@ class AppState extends ChangeNotifier {
   void closeTerminalTab(int i) {
     if (i < 0 || i >= terms.length) return;
     terms.removeAt(i).dispose();
-    activeTerm = terms.isEmpty ? 0 : activeTerm.clamp(0, terms.length - 1).toInt();
+    activeTerm = terms.isEmpty
+        ? 0
+        : activeTerm.clamp(0, terms.length - 1).toInt();
     if (terms.isEmpty) {
       terminalOpen = false;
       showTermTab = false;
@@ -1077,7 +1169,8 @@ class AppState extends ChangeNotifier {
 
   Future<Uint8List?> _previewRead(String path) async {
     final open = tabs.where((t) => t.path == path);
-    if (open.isNotEmpty) return Uint8List.fromList(utf8.encode(open.first.controller.text));
+    if (open.isNotEmpty)
+      return Uint8List.fromList(utf8.encode(open.first.controller.text));
     try {
       return await fs!.readBytes(path);
     } catch (_) {
@@ -1114,13 +1207,14 @@ class AppState extends ChangeNotifier {
       return;
     }
     prefs.setString(
-        'session',
-        jsonEncode({
-          's': fs!.id,
-          'r': root,
-          't': tabs.map((t) => t.path).toList(),
-          'a': activeIndex,
-        }));
+      'session',
+      jsonEncode({
+        's': fs!.id,
+        'r': root,
+        't': tabs.map((t) => t.path).toList(),
+        'a': activeIndex,
+      }),
+    );
   }
 
   Future<void> restoreSession() async {
@@ -1130,7 +1224,8 @@ class AppState extends ChangeNotifier {
         final j = jsonDecode(raw) as Map;
         final svc = serviceForId(j['s'] as String);
         final r = j['r'] as String;
-        if (svc != null && (svc is! LocalFileService || await StoragePermission.granted())) {
+        if (svc != null &&
+            (svc is! LocalFileService || await StoragePermission.granted())) {
           if (await svc.exists(r)) {
             await openProject(svc, r);
             final paths = (j['t'] as List).cast<String>();
@@ -1186,7 +1281,7 @@ class AppState extends ChangeNotifier {
 
 class AppScope extends InheritedNotifier<AppState> {
   const AppScope({super.key, required AppState state, required super.child})
-      : super(notifier: state);
+    : super(notifier: state);
 
   static AppState of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<AppScope>()!.notifier!;

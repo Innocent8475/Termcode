@@ -253,8 +253,10 @@ class TarExtractor {
           _skipped++;
         default:
           _skipped++;
-          _fail('unsupported entry type "${String.fromCharCode(type)}" '
-              'for "$safeName"');
+          _fail(
+            'unsupported entry type "${String.fromCharCode(type)}" '
+            'for "$safeName"',
+          );
       }
       // Always realign: failed entries must not desync the block stream.
       r.seek(dataEnd);
@@ -263,7 +265,12 @@ class TarExtractor {
   }
 
   Future<void> _extractFile(
-      _BlockReader r, String path, int size, int mode, int dataEnd) async {
+    _BlockReader r,
+    String path,
+    int size,
+    int mode,
+    int dataEnd,
+  ) async {
     try {
       final parent = Directory(File(path).parent.path);
       if (!parent.existsSync()) parent.createSync(recursive: true);
@@ -306,8 +313,10 @@ class TarExtractor {
         try {
           final result = await Process.run(chmod, [mode, ...batch]);
           if (result.exitCode != 0) {
-            _fail('chmod $mode batch failed: '
-                '${(result.stderr as String).trim().split('\n').first}');
+            _fail(
+              'chmod $mode batch failed: '
+              '${(result.stderr as String).trim().split('\n').first}',
+            );
           }
         } catch (e) {
           _fail('chmod $mode batch: $e');
