@@ -180,7 +180,7 @@ Future<void> showEntryMenu(BuildContext context, FsEntry e) {
               SheetItem(
                 icon: IconsaxPlusBroken.command_square,
                 label: 'Open in Terminal',
-                subtitle: 'Ubuntu shell in this folder, storage at /shared',
+                subtitle: 'Ubuntu shell in this folder, storage at ~/storage',
                 onTap: () => run(() => openTerminalFlow(context, cwd: e.path)),
               ),
             SheetItem(
@@ -303,6 +303,14 @@ Future<void> showExplorerMenu(BuildContext context) {
                   subtitle: 'Every storage: copy, cut, paste, rename, delete',
                   onTap: () => run(() => openFileManager(context)),
                 ),
+                if (app.realStorage)
+                  SheetItem(
+                    icon: IconsaxPlusBroken.command_square,
+                    label: 'Open in Terminal',
+                    subtitle: 'Ubuntu shell in the project folder',
+                    onTap: () =>
+                        run(() => openTerminalFlow(context, cwd: root)),
+                  ),
                 SheetItem(
                   icon: IconsaxPlusBroken.refresh,
                   label: 'Refresh',
@@ -429,26 +437,25 @@ Future<void> closeTabFlow(BuildContext context, int index) async {
   if (i >= 0) app.closeTab(i);
 }
 
-/// Opens (or minimizes) the terminal — in the tab placement or the bottom
-/// drawer, whatever Settings → Terminal says. When Ubuntu is not installed
-/// yet it first explains what will happen and only downloads after the user
-/// agrees; the terminal stays unavailable until the setup finished.
+/// Opens the terminal — as a NEW session every time it is called (the more
+/// menu, the palette, the sidebar, "Open in Terminal" on a folder): tapping
+/// Terminal again simply adds another bash tab. Hiding the terminal view is
+/// done by tapping a file tab. When Ubuntu is not installed yet it first
+/// explains what will happen and only downloads after the user agrees; the
+/// terminal then shows the progress and opens a shell when it is done.
 Future<void> openTerminalFlow(BuildContext context, {String? cwd}) async {
   final app = AppScope.read(context);
   final u = app.ubuntu;
-  if (cwd == null && app.termVisible) {
-    app.toggleTerminal(false); // minimize; the shells keep running
-    return;
-  }
   if (!app.realStorage) {
     showToast(context, 'The terminal runs on the Android build.');
     return;
   }
   if (u.ready) {
-    if (cwd == null) {
-      app.toggleTerminal(true);
-    } else {
+    if (cwd != null) {
       await app.openTerminalIn(cwd);
+    } else {
+      await app.newTerminal();
+      app.toggleTerminal(true);
     }
     return;
   }

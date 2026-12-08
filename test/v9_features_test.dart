@@ -5,11 +5,27 @@ import 'package:termcode/utils/editor_ops.dart';
 
 /// v9: the shared file-manager sort and the new editor commands.
 void main() {
-  FsEntry e(String name, {bool dir = false, int? size, DateTime? mod, String ext = ''}) =>
-      FsEntry(path: '/x/$name', name: name, isDir: dir, size: size, modified: mod);
+  FsEntry e(
+    String name, {
+    bool dir = false,
+    int? size,
+    DateTime? mod,
+    String ext = '',
+  }) => FsEntry(
+    path: '/x/$name',
+    name: name,
+    isDir: dir,
+    size: size,
+    modified: mod,
+  );
 
   test('compareFsEntries: folders first, then name', () {
-    final l = [e('a.txt'), e('zdir', dir: true), e('b.txt'), e('adir', dir: true)];
+    final l = [
+      e('a.txt'),
+      e('zdir', dir: true),
+      e('b.txt'),
+      e('adir', dir: true),
+    ];
     l.sort((a, b) => compareFsEntries(a, b, 'name'));
     expect(l.map((x) => x.name).toList(), ['adir', 'zdir', 'a.txt', 'b.txt']);
   });
@@ -24,16 +40,25 @@ void main() {
     expect(compareFsEntries(e('a.x'), e('b.x'), 'type'), lessThan(0));
   });
 
-  CodeLineEditingController ctl(String text) => CodeLineEditingController.fromText(text);
+  CodeLineEditingController ctl(String text) =>
+      CodeLineEditingController.fromText(text);
 
   test('changeCase works on the selection and restores it', () {
     final c = ctl('hello world');
     c.selection = const CodeLineSelection(
-        baseIndex: 0, baseOffset: 0, extentIndex: 0, extentOffset: 5);
+      baseIndex: 0,
+      baseOffset: 0,
+      extentIndex: 0,
+      extentOffset: 5,
+    );
     expect(changeCase(c, CaseMode.upper), isTrue);
     expect(c.text, 'HELLO world');
     c.selection = const CodeLineSelection(
-        baseIndex: 0, baseOffset: 0, extentIndex: 0, extentOffset: 11);
+      baseIndex: 0,
+      baseOffset: 0,
+      extentIndex: 0,
+      extentOffset: 11,
+    );
     expect(changeCase(c, CaseMode.title), isTrue);
     expect(c.text, 'Hello World');
     expect(changeCase(c, CaseMode.lower), isTrue);
@@ -44,7 +69,11 @@ void main() {
     final c = ctl('c\nb\na\nz');
     // select the first three lines (indices 0..2)
     c.selection = const CodeLineSelection(
-        baseIndex: 0, baseOffset: 0, extentIndex: 2, extentOffset: 1);
+      baseIndex: 0,
+      baseOffset: 0,
+      extentIndex: 2,
+      extentOffset: 1,
+    );
     sortLines(c);
     expect(c.text, 'a\nb\nc\nz');
   });

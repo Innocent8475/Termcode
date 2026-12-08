@@ -33,13 +33,13 @@ class Settings {
     'confirmClose': true,
     'keyRow': true,
     'previewLive': false,
+    'pinchZoom': false,
     // files
     'showHidden': false,
     'confirmDelete': true,
     'sortBy': 'name',
     'restoreSession': true,
-    // terminal
-    'termPlacement': 'tab',
+    // terminal (always a tab in the editor area; no drawer placement)
     'termFontSize': 12,
     'termUseAppFont': true,
     'termFont': 'JetBrainsMono',

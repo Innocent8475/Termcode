@@ -13,200 +13,12 @@ import '../theme/app_text.dart';
 import '../theme/editor_fonts.dart';
 import '../widgets/app_button.dart';
 import '../widgets/pressable.dart';
+import 'file_actions.dart';
 
-/// Real terminal in two placements (Settings → Terminal → "Open terminal as"):
-/// - `TerminalDrawer`: the bottom drawer under the editor, resizable,
-/// - `TerminalSurface`: a full editor-area view, like an open file tab.
-///
-/// Both render the same `_TerminalPane` (the Ubuntu shell via proot). Hiding
-/// either one only minimizes it — the shells keep running; sessions end via
-/// their tab's ×, "Close all" or a container reinstall.
-
-class TerminalDrawer extends StatefulWidget {
-  const TerminalDrawer({super.key});
-  @override
-  State<TerminalDrawer> createState() => _TerminalDrawerState();
-}
-
-class _TerminalDrawerState extends State<TerminalDrawer> {
-  bool _dragging = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-    // Height is a fraction of the space actually available for the panel —
-    // with the keyboard open that is less, so the drawer (and the extra keys
-    // row at its bottom) shrink instead of being cut off behind the keyboard.
-    final m = MediaQuery.of(context);
-    final availH = m.size.height - m.viewInsets.bottom - m.padding.top;
-    final full = availH * app.terminalFraction;
-    return AnimatedContainer(
-      duration: _dragging ? Duration.zero : context.cfg.motion('base'),
-      curve: Curves.easeOutCubic,
-      height: app.terminalOpen ? full : 0,
-      clipBehavior: Clip.hardEdge,
-      decoration: const BoxDecoration(),
-      child: OverflowBox(
-        alignment: Alignment.topCenter,
-        minHeight: full,
-        maxHeight: full,
-        child: app.terminalOpen
-            ? _DrawerPanel(
-                onDrag: (dy) =>
-                    app.setTerminalFraction(app.terminalFraction - dy / availH),
-                onDragState: (v) => setState(() => _dragging = v),
-              )
-            : const SizedBox.shrink(),
-      ),
-    );
-  }
-}
-
-/// The drawer placement: header with session tabs (drag to resize) + pane.
-class _DrawerPanel extends StatefulWidget {
-  const _DrawerPanel({required this.onDrag, required this.onDragState});
-  final ValueChanged<double> onDrag;
-  final ValueChanged<bool> onDragState;
-  @override
-  State<_DrawerPanel> createState() => _DrawerPanelState();
-}
-
-class _DrawerPanelState extends State<_DrawerPanel> {
-  AppState? _listening;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final app = AppScope.read(context);
-    if (!identical(_listening, app)) {
-      _listening?.ubuntu.removeListener(_onUbuntuChanged);
-      _listening?.removeListener(_onUbuntuChanged);
-      _listening = app;
-      // The Ubuntu service is a separate ChangeNotifier: the drawer must
-      // react when an install finishes so the terminal replaces the
-      // installer right away (it used to need an app restart).
-      app.ubuntu.addListener(_onUbuntuChanged);
-      app.addListener(_onUbuntuChanged);
-      // install already finished while the drawer was closed: start now
-      if (app.ubuntu.ready && app.terms.isEmpty) app.newTerminal();
-    }
-  }
-
-  @override
-  void dispose() {
-    _listening?.ubuntu.removeListener(_onUbuntuChanged);
-    _listening?.removeListener(_onUbuntuChanged);
-    super.dispose();
-  }
-
-  void _onUbuntuChanged() {
-    if (!mounted) return;
-    // install just finished: start the first session right away
-    final app = _listening!;
-    if (app.ubuntu.ready && app.terms.isEmpty) app.newTerminal();
-    setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final app = AppScope.of(context);
-    final cur = app.currentTerm;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: c.surface,
-        border: Border(top: BorderSide(color: c.border, width: 1)),
-      ),
-      child: Column(
-        children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onVerticalDragStart: (_) => widget.onDragState(true),
-            onVerticalDragUpdate: (d) => widget.onDrag(d.delta.dy),
-            onVerticalDragEnd: (_) => widget.onDragState(false),
-            child: SizedBox(
-              height: 44,
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      children: [
-                        for (var i = 0; i < app.terms.length; i++)
-                          _TermTab(
-                            label:
-                                '${app.terms[i].label} ${app.terms[i].title}',
-                            active: i == app.activeTerm,
-                            onTap: () => app.setActiveTerm(i),
-                            onClose: () => app.closeTerminalTab(i),
-                          ),
-                        // "New terminal" is a chip, not a tiny icon: concurrent
-                        // sessions are the point of the tab row.
-                        _NewTermTab(
-                          onTap: app.terms.isEmpty || app.ubuntu.ready
-                              ? () => app.newTerminal()
-                              : null,
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  // paste without selecting text first — the clipboard button
-                  // every terminal app has; copy lives in the selection toolbar
-                  _HBtn(IconsaxPlusBroken.clipboard_text, 'Paste', () {
-                    final t = app.currentTerm;
-                    Clipboard.getData(Clipboard.kTextPlain).then((d) {
-                      final text = d?.text;
-                      if (t != null && text != null && text.isNotEmpty) {
-                        t.terminal.paste(text);
-                      }
-                    });
-                  }),
-                  const SizedBox(width: 6),
-                  _HBtn(IconsaxPlusBroken.maximize_4, 'Resize', () {
-                    app.setTerminalFraction(
-                      app.terminalFraction > 0.55 ? 0.4 : 0.75,
-                    );
-                  }),
-                  const SizedBox(width: 6),
-                  // Hide minimizes; the shells keep running in the background.
-                  _HBtn(
-                    IconsaxPlusBroken.arrow_down_1,
-                    'Minimize',
-                    () => app.toggleTerminal(false),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-              ),
-            ),
-          ),
-          Container(height: 1, color: c.divider),
-          Expanded(
-            child: !app.ubuntu.ready
-                ? _UbuntuInstaller(ubuntu: app.ubuntu)
-                : (cur == null
-                      ? Center(
-                          child: Text(
-                            'Starting the shell…',
-                            style: AppText.small.copyWith(color: c.muted),
-                          ),
-                        )
-                      : _TerminalPane(key: ObjectKey(cur), session: cur)),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The tab placement: fills the editor area like an open file. A slim
-/// toolbar instead of the drawer's session row (the editor tab bar holds
-/// one pill per session); everything else is the shared pane.
+/// The terminal as a tab: a full editor-area view, like an open file. One
+/// `_TerminalPane` per session; the session pills live in the editor tab
+/// strip. Hiding the terminal only minimizes it — the shells keep running;
+/// sessions end via their pill's ×, "close all" or a container reinstall.
 class TerminalSurface extends StatefulWidget {
   const TerminalSurface({super.key});
   @override
@@ -254,56 +66,16 @@ class _TerminalSurfaceState extends State<TerminalSurface> {
         color: c.surface,
         border: Border(top: BorderSide(color: c.border, width: 1)),
       ),
-      child: Column(
-        children: [
-          SizedBox(
-            height: 44,
-            child: Row(
-              children: [
-                const SizedBox(width: 8),
-                _NewTermTab(
-                  onTap: app.terms.isEmpty || app.ubuntu.ready
-                      ? () => app.newTerminal()
-                      : null,
-                ),
-                const Spacer(),
-                // paste without selecting text first; copy lives in the
-                // selection toolbar
-                _HBtn(IconsaxPlusBroken.clipboard_text, 'Paste', () {
-                  final t = app.currentTerm;
-                  Clipboard.getData(Clipboard.kTextPlain).then((d) {
-                    final text = d?.text;
-                    if (t != null && text != null && text.isNotEmpty) {
-                      t.terminal.paste(text);
-                    }
-                  });
-                }),
-                const SizedBox(width: 6),
-                // Hide minimizes; the shells keep running in the background.
-                _HBtn(
-                  IconsaxPlusBroken.arrow_down_1,
-                  'Minimize',
-                  () => app.toggleTerminal(false),
-                ),
-                const SizedBox(width: 8),
-              ],
-            ),
-          ),
-          Container(height: 1, color: c.divider),
-          Expanded(
-            child: !app.ubuntu.ready
-                ? _UbuntuInstaller(ubuntu: app.ubuntu)
-                : (cur == null
-                      ? Center(
-                          child: Text(
-                            'Starting the shell…',
-                            style: AppText.small.copyWith(color: c.muted),
-                          ),
-                        )
-                      : _TerminalPane(key: ObjectKey(cur), session: cur)),
-          ),
-        ],
-      ),
+      child: !app.ubuntu.ready
+          ? _UbuntuInstaller(ubuntu: app.ubuntu)
+          : (cur == null
+                ? Center(
+                    child: Text(
+                      'Starting the shell…',
+                      style: AppText.small.copyWith(color: c.muted),
+                    ),
+                  )
+                : _TerminalPane(key: ObjectKey(cur), session: cur)),
     );
   }
 }
@@ -449,8 +221,9 @@ class _SelectionToolbar extends StatelessWidget {
   }
 }
 
-/// Shown instead of the terminal while Ubuntu is not installed: the
-/// terminal itself stays blocked until setup finished.
+/// Shown instead of the terminal while Ubuntu is not installed: the setup
+/// runs right here — "Set up Ubuntu" asks for consent, then the terminal
+/// replaces this page as soon as the container is ready.
 class _UbuntuInstaller extends StatelessWidget {
   const _UbuntuInstaller({required this.ubuntu});
   final UbuntuService ubuntu;
@@ -461,6 +234,7 @@ class _UbuntuInstaller extends StatelessWidget {
       animation: ubuntu,
       builder: (context, _) {
         final failed = ubuntu.state == UbuntuState.failed;
+        final installing = ubuntu.state == UbuntuState.installing;
         return Container(
           width: double.infinity,
           color: c.surface,
@@ -478,7 +252,7 @@ class _UbuntuInstaller extends StatelessWidget {
               Text(
                 failed
                     ? 'Ubuntu setup failed'
-                    : ubuntu.state == UbuntuState.installing
+                    : installing
                     ? 'Setting up Ubuntu…'
                     : 'Ubuntu is not installed yet',
                 style: AppText.bodyMedium.copyWith(color: c.ink),
@@ -487,19 +261,21 @@ class _UbuntuInstaller extends StatelessWidget {
               Text(
                 failed
                     ? (ubuntu.error ?? 'Something went wrong.')
-                    : ubuntu.state == UbuntuState.installing
+                    : installing
                     ? 'The terminal opens as soon as the download and setup are done.'
-                    : 'Terminal is unavailable until Ubuntu is installed. Close and reopen it to set up.',
+                    : 'The terminal runs Ubuntu 22.04 on your phone. About '
+                          '26 MB are downloaded, checked and unpacked once.',
                 textAlign: TextAlign.center,
                 style: AppText.small.copyWith(
                   color: failed ? c.danger : c.muted,
                 ),
               ),
               const SizedBox(height: 18),
-              if (ubuntu.state == UbuntuState.installing) ...[
+              if (installing) ...[
                 SizedBox(
                   width: 220,
                   child: LinearProgressIndicator(
+                    // null = indeterminate: the current phase has no percentage
                     value: ubuntu.progressValue,
                     minHeight: 4,
                     color: c.ink,
@@ -519,7 +295,13 @@ class _UbuntuInstaller extends StatelessWidget {
                   label: 'Retry',
                   icon: IconsaxPlusBroken.refresh,
                   destructive: true,
-                  onTap: () => ubuntu.install(),
+                  onTap: () => openTerminalFlow(context),
+                )
+              else
+                AppButton(
+                  label: 'Set up Ubuntu',
+                  icon: IconsaxPlusBroken.document_download,
+                  onTap: () => openTerminalFlow(context),
                 ),
             ],
           ),
@@ -527,127 +309,6 @@ class _UbuntuInstaller extends StatelessWidget {
       },
     );
   }
-}
-
-class _TermTab extends StatelessWidget {
-  const _TermTab({
-    required this.label,
-    required this.active,
-    required this.onTap,
-    required this.onClose,
-  });
-  final String label;
-  final bool active;
-  final VoidCallback onTap, onClose;
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: Pressable(
-        scale: 0.97,
-        onTap: onTap,
-        builder: (_, _) => Container(
-          padding: EdgeInsets.only(left: 12, right: active ? 4 : 12),
-          decoration: BoxDecoration(
-            color: active ? c.neutralActive : Colors.transparent,
-            borderRadius: context.rad('tab'),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                IconsaxPlusBroken.command_square,
-                size: 17,
-                color: active ? c.ink : c.muted,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: AppText.label.copyWith(
-                  color: active ? c.ink : c.muted,
-                  fontSize: 14.5,
-                ),
-              ),
-              if (active)
-                Pressable(
-                  scale: 0.9,
-                  onTap: onClose,
-                  builder: (_, _) => Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Icon(
-                      IconsaxPlusBroken.close_circle,
-                      size: 17,
-                      color: c.muted,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The "new terminal" chip: a full tab-shaped button so it reads as another
-/// session, and disabled while the container is being installed.
-class _NewTermTab extends StatelessWidget {
-  const _NewTermTab({this.onTap});
-  final VoidCallback? onTap;
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final enabled = onTap != null;
-    return Padding(
-      padding: const EdgeInsets.only(right: 2),
-      child: Pressable(
-        scale: 0.97,
-        onTap: onTap,
-        builder: (_, _) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: c.neutral,
-            borderRadius: context.rad('tab'),
-          ),
-          child: Row(
-            children: [
-              Icon(
-                IconsaxPlusBroken.add,
-                size: 17,
-                color: enabled ? c.ink : c.hint,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'New',
-                style: AppText.label.copyWith(
-                  color: enabled ? c.ink : c.hint,
-                  fontSize: 14.5,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _HBtn extends StatelessWidget {
-  const _HBtn(this.icon, this.label, this.onTap);
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) => Pressable(
-    scale: 0.9,
-    semanticLabel: label,
-    onTap: onTap,
-    builder: (_, _) => SizedBox(
-      width: 38,
-      height: 38,
-      child: Icon(icon, size: 20, color: context.c.icon),
-    ),
-  );
 }
 
 /// Esc / Tab / Ctrl / arrows / symbols that phone keyboards lack.

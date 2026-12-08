@@ -232,6 +232,9 @@ class UbuntuService extends ChangeNotifier {
 
   void _setProgress(String s) {
     progress = s;
+    // a new phase invalidates the old percentage: the bar goes back to
+    // indeterminate until this phase reports its own progress
+    progressValue = null;
     notifyListeners();
   }
 
@@ -535,8 +538,9 @@ case "$-" in *i*)
   /// browser AND git / node / anything installed with apt resolves them:
   ///   /sdcard                 -> /storage/emulated/0   (Termux's path)
   ///   /storage/self/primary   -> /storage/emulated/0   (Android's canonical)
-  ///   /shared, ~/shared       -> /storage/emulated/0   (TermCode's)
-  ///   ~/storage/downloads|dcim|pictures|music|movies   (termux-setup-storage)
+  ///   ~/storage/shared|downloads|dcim|pictures|music|movies
+  /// One shared-storage entry point is enough: ~/storage. Older installs
+  /// also had /shared and ~/shared — removed here on upgrade.
   /// Because the app itself lives on the same filesystem, the links even
   /// resolve on the host side — browsing the Ubuntu home in the file manager
   /// shows the real phone folders through them.
@@ -556,9 +560,18 @@ case "$-" in *i*)
       } catch (_) {}
     }
 
+    // /shared and ~/shared from older layouts: gone, ~/storage is the one
+    for (final old in ['$rootfs/shared', '$rootfs/root/shared']) {
+      try {
+        final l = Link(old);
+        if (FileSystemEntity.typeSync(old, followLinks: false) ==
+            FileSystemEntityType.link) {
+          l.deleteSync();
+        }
+      } catch (_) {}
+    }
+
     link('$rootfs/sdcard', '/storage/emulated/0');
-    link('$rootfs/shared', '/storage/emulated/0');
-    link('$rootfs/root/shared', '/storage/emulated/0');
     try {
       Directory('$rootfs/storage/self').createSync(recursive: true);
       link('$rootfs/storage/self/primary', '/storage/emulated/0');
@@ -611,9 +624,8 @@ case "$-" in *i*)
   /// Builds the argv for flutter_pty to start Ubuntu bash via proot.
   /// [cwd] is the host directory to start in (mapped inside the container).
   List<String> launchArgs({String? cwd, Map<String, String> env = const {}}) {
-    // Android shared storage is reachable at /shared inside the container,
-    // and also at its normal path /storage/emulated/0 (what Termux users
-    // expect when they cd around).
+    // Android shared storage keeps its normal path inside the container
+    // (what Termux users expect when they cd around); ~/storage links to it.
     final binds = [
       '-b',
       '/dev',
@@ -624,17 +636,14 @@ case "$-" in *i*)
       '-b',
       '/system',
       '-b',
-      '/storage/emulated/0:/shared',
-      '-b',
       '/storage/emulated/0:/storage/emulated/0',
     ];
-    // start in the opened folder: shared storage maps to /shared, a folder
-    // inside the rootfs maps to its own path within the container
+    // start in the opened folder: shared storage keeps its own path, a
+    // folder inside the rootfs maps to its path within the container
     var workDir = '/root';
     if (cwd != null) {
       if (cwd.startsWith('/storage/emulated/0')) {
-        final sub = cwd.substring('/storage/emulated/0'.length);
-        workDir = '/shared${sub.isEmpty ? '' : sub}';
+        workDir = cwd;
       } else if (cwd.startsWith(rootfs)) {
         final sub = cwd.substring(rootfs.length);
         workDir = sub.isEmpty ? '/' : sub;

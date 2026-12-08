@@ -47,7 +47,6 @@ class AppConfig extends ThemeExtension<AppConfig> {
       'drawerFraction': 0.74,
       'drawerMin': 290,
       'drawerMax': 380,
-      'terminalFraction': 0.4,
     },
     'motion': {'fast': 120, 'base': 200, 'slow': 260},
     'editor': {

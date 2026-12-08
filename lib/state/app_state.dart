@@ -140,10 +140,13 @@ class AppState extends ChangeNotifier {
     this.themes,
     this.configErrors,
     this.settings,
-  ) : terminalFraction = config.space('terminalFraction');
+  );
 
   static Future<AppState> create() async {
     final prefs = await SharedPreferences.getInstance();
+    // terminal sessions are not restored anymore — drop what older
+    // versions left behind (the file/tabs session below is still restored)
+    prefs.remove('termSessions');
     final loaded = await ConfigService.load();
     final cfg = loaded.config;
     final settings = await Settings.load(
@@ -929,21 +932,16 @@ class AppState extends ChangeNotifier {
   final List<TermSession> terms = [];
   int activeTerm = 0;
 
-  /// Drawer placement: the drawer at the bottom of the editor is visible.
-  bool terminalOpen = false;
-
-  /// Tab placement (the default): the editor area shows the terminal view
-  /// instead of the active file.
+  /// The terminal lives as a tab in the editor area, like an open file.
+  /// True while the terminal view is shown; hiding it only minimizes — the
+  /// shells keep running and die only via their pill's ×, "close all" or a
+  /// container reinstall.
   bool showTermTab = false;
 
-  /// True while the terminal is on screen, whatever the placement.
-  bool get termVisible =>
-      settings.s('termPlacement') == 'tab' ? showTermTab : terminalOpen;
+  /// True while the terminal is on screen.
+  bool get termVisible => showTermTab;
 
-  double terminalFraction;
   int _termCounter = 0;
-  bool _termsRestored = false;
-  Timer? _termSaveTimer;
 
   TermSession? get currentTerm =>
       activeTerm >= 0 && activeTerm < terms.length ? terms[activeTerm] : null;
@@ -954,7 +952,7 @@ class AppState extends ChangeNotifier {
   /// Creates a terminal session inside the Ubuntu container. [cwd] is the
   /// host folder to start in (a tree folder via "Open in Terminal", or none
   /// for the container home). Returns null while Ubuntu is not set up yet —
-  /// the drawer then shows the installer instead.
+  /// the terminal then shows the installer instead.
   Future<TermSession?> newTerminal({
     String? cwd,
     bool showWelcome = true,
@@ -981,60 +979,11 @@ class AppState extends ChangeNotifier {
     activeTerm = terms.length - 1;
     notifyListeners();
     _syncKeepAlive();
-    _scheduleTermSave();
     return t;
-  }
-
-  /// Restores a previous run's sessions after the app was closed: tabs come
-  /// back with their scrollback and a fresh shell each (the processes
-  /// themselves cannot survive the app process).
-  Future<void> _restoreTerminals() async {
-    if (_termsRestored || !settings.b('restoreSession')) return;
-    _termsRestored = true;
-    final raw = prefs.getString('termSessions');
-    if (raw == null) return;
-    try {
-      final list = jsonDecode(raw) as List;
-      if (list.isEmpty || !ubuntu.ready) return;
-      for (var i = 0; i < list.length && i < 5; i++) {
-        final m = Map<String, dynamic>.from(list[i] as Map);
-        final snap = (m['s'] ?? '') as String;
-        final t = await newTerminal(showWelcome: false);
-        if (t == null) break;
-        if (snap.trim().isNotEmpty) {
-          t.terminal.write('${snap.trimRight()}\r\n');
-        }
-        t.terminal.write(
-          '\x1b[2m— session restored, the shell restarted —\x1b[0m\r\n\r\n',
-        );
-        t.terminal.write(ubuntu.welcome);
-      }
-    } catch (_) {}
-  }
-
-  void _scheduleTermSave() {
-    _termSaveTimer?.cancel();
-    _termSaveTimer = Timer(const Duration(seconds: 3), () {
-      if (!realStorage) return;
-      try {
-        if (terms.isEmpty) {
-          prefs.remove('termSessions');
-          return;
-        }
-        final saved = <Map<String, String>>[];
-        for (final t in terms) {
-          var snap = t.snapshot();
-          if (snap.length > 40000) snap = snap.substring(snap.length - 40000);
-          saved.add({'n': t.title, 's': snap});
-        }
-        prefs.setString('termSessions', jsonEncode(saved));
-      } catch (_) {}
-    });
   }
 
   void _onTermChanged() {
     notifyListeners();
-    _scheduleTermSave();
     if (terms.isNotEmpty && !terms.any((t) => t.alive)) {
       _syncKeepAlive(); // last shell died: drop the keep-alive notification
     }
@@ -1060,9 +1009,7 @@ class AppState extends ChangeNotifier {
     }
     terms.clear();
     activeTerm = 0;
-    terminalOpen = false;
     showTermTab = false;
-    _scheduleTermSave();
     _syncKeepAlive();
     notifyListeners();
   }
@@ -1074,70 +1021,34 @@ class AppState extends ChangeNotifier {
         ? 0
         : activeTerm.clamp(0, terms.length - 1).toInt();
     if (terms.isEmpty) {
-      terminalOpen = false;
       showTermTab = false;
     }
-    _scheduleTermSave();
     _syncKeepAlive();
     notifyListeners();
   }
 
   void setActiveTerm(int i) {
     activeTerm = i;
-    if (settings.s('termPlacement') == 'tab') showTermTab = true;
+    showTermTab = true;
     notifyListeners();
   }
 
   /// Shows the terminal; closing it only hides the view — the shells keep
   /// running (and the keep-alive notification keeps the app process alive in
-  /// the background). Sessions die only through their tab's ×, "close all"
+  /// the background). Sessions die only through their pill's ×, "close all"
   /// or a container reinstall.
   void toggleTerminal([bool? open]) {
-    if (settings.s('termPlacement') == 'tab') {
-      final on = open ?? !showTermTab;
-      if (on && terms.isEmpty) {
-        _restoreTerminals();
-        newTerminal();
-      }
-      showTermTab = on;
-      notifyListeners();
-      return;
-    }
-    terminalOpen = open ?? !terminalOpen;
-    if (terminalOpen && terms.isEmpty) {
-      _restoreTerminals();
-      newTerminal();
-    }
+    final on = open ?? !showTermTab;
+    if (on && terms.isEmpty) newTerminal();
+    showTermTab = on;
     notifyListeners();
   }
 
   /// "Open in Terminal": a new session in [path], a host folder — the tree's
-  /// folder, mapped into the container. In tab mode the terminal tab comes
-  /// up front; in drawer mode the drawer opens.
+  /// folder, mapped into the container.
   Future<void> openTerminalIn(String path) async {
-    _termsRestored = true; // an explicit session beats a restore
-    notifyListeners();
     await newTerminal(cwd: path);
-    if (settings.s('termPlacement') == 'tab') {
-      showTermTab = true;
-    } else {
-      terminalOpen = true;
-    }
-    notifyListeners();
-  }
-
-  void setTerminalFraction(double f) {
-    terminalFraction = f.clamp(0.2, 0.8).toDouble();
-    notifyListeners();
-  }
-
-  /// Switches the terminal placement ("as a tab" or "bottom drawer"),
-  /// carrying the visible state over so the terminal does not hide itself.
-  void setTerminalPlacement(String mode) {
-    final wasVisible = termVisible;
-    settings.set('termPlacement', mode);
-    terminalOpen = mode == 'drawer' && wasVisible;
-    showTermTab = mode == 'tab' && wasVisible;
+    showTermTab = true;
     notifyListeners();
   }
 
@@ -1266,7 +1177,6 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
-    _termSaveTimer?.cancel();
     for (final t in tabs) {
       t.dispose();
     }

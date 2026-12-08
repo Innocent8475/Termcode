@@ -177,9 +177,10 @@ List<_Cmd> _commands(BuildContext context, AppState s) {
       _Cmd(IconsaxPlusBroken.close_square, 'Close all tabs', s.closeAllTabs),
     ],
     _Cmd(
-      IconsaxPlusBroken.command_square,
-      s.termVisible ? 'Hide terminal (minimize)' : 'Show terminal',
+      IconsaxPlusBroken.element,
+      'New terminal session',
       () => openTerminalFlow(context),
+      hint: 'a fresh Ubuntu bash tab',
     ),
     _Cmd(
       IconsaxPlusBroken.code_circle,

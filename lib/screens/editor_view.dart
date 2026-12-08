@@ -15,6 +15,8 @@ import '../theme/app_text.dart';
 import '../theme/editor_fonts.dart';
 import '../utils/editor_ops.dart';
 import '../utils/language.dart';
+import '../utils/nav.dart';
+import '../utils/paths.dart';
 import '../widgets/fs_icon.dart';
 import '../widgets/pressable.dart';
 import '../widgets/round_button.dart';
@@ -24,6 +26,7 @@ import 'file_actions.dart';
 import 'find_panel.dart';
 import 'palette.dart';
 import 'preview_screen.dart';
+import 'settings/settings_home.dart';
 import 'status_row.dart';
 import 'terminal_drawer.dart';
 
@@ -40,8 +43,9 @@ class EditorView extends StatelessWidget {
     final tab = s.active;
     final g = context.gutter;
     final keyboard = m.viewInsets.bottom > 0;
-    final termTab = s.settings.s('termPlacement') == 'tab';
-    final showTerm = termTab && s.showTermTab && s.terms.isNotEmpty;
+    // the terminal is always a tab: shown even while Ubuntu installs or no
+    // session exists yet (the pane then shows the installer / a hint)
+    final showTerm = s.showTermTab;
     final previewable =
         tab != null && AppState.canPreview(tab.path) && !showTerm;
     final isMd = tab != null && const {'md', 'markdown'}.contains(tab.ext);
@@ -99,17 +103,15 @@ class EditorView extends StatelessWidget {
                     const SizedBox(width: 8),
                   ],
                   RoundButton(
-                    icon: IconsaxPlusBroken.sidebar_bottom,
-                    selected: s.termVisible,
-                    onTap: () => openTerminalFlow(context),
-                    semanticLabel: 'Terminal',
+                    icon: IconsaxPlusBroken.more,
+                    onTap: () => showEditorMenu(context),
+                    semanticLabel: 'More',
                   ),
                 ],
               ),
             ),
           ),
-          if (s.tabs.isNotEmpty || (termTab && s.terms.isNotEmpty))
-            _TabBar(gutter: g),
+          if (s.tabs.isNotEmpty || s.terms.isNotEmpty) _TabBar(gutter: g),
           // ---- editor ----
           Expanded(
             child: showTerm
@@ -125,7 +127,6 @@ class EditorView extends StatelessWidget {
                     tab: tab,
                   ),
           ),
-          if (!termTab) const TerminalDrawer(),
           // ---- footer: status slides away with the keyboard, keys away with the terminal ----
           AnimatedSize(
             duration: dur,
@@ -161,6 +162,83 @@ class EditorView extends StatelessWidget {
   }
 }
 
+/// The editor header's ⋮ menu: the actions for the file in front of you
+/// and the app-level ones. "Terminal" opens a NEW bash session on every
+/// tap — that is the design; hide the view by tapping a file tab.
+void showEditorMenu(BuildContext context) {
+  final s = AppScope.read(context);
+  final tab = s.active;
+  final dir = tab != null ? dirName(tab.path) : s.root;
+  showAppSheet<void>(
+    context,
+    builder: (ctx) {
+      void run(VoidCallback fn) {
+        Navigator.pop(ctx);
+        fn();
+      }
+
+      return SheetList(
+        children: [
+          if (tab != null) ...[
+            SheetLabel(tab.name),
+            SheetItem(
+              icon: IconsaxPlusBroken.save_2,
+              label: tab.dirty ? 'Save — unsaved changes' : 'Save',
+              onTap: () => run(() => guard(context, () => s.saveTab(tab))),
+            ),
+            if (s.tabs.length > 1)
+              SheetItem(
+                icon: IconsaxPlusBroken.save_add,
+                label: 'Save all',
+                onTap: () => run(() => guard(context, s.saveAll)),
+              ),
+            if (AppState.canPreview(tab.path))
+              SheetItem(
+                icon: IconsaxPlusBroken.play,
+                label: 'Run / preview',
+                subtitle: 'HTML, Markdown, SVG',
+                onTap: () => run(() => openPreview(context, tab.path)),
+              ),
+            SheetItem(
+              icon: IconsaxPlusBroken.search_normal_1,
+              label: 'Find in file',
+              onTap: () => run(() => findFlow(context)),
+            ),
+          ],
+          if (dir != null)
+            SheetItem(
+              icon: IconsaxPlusBroken.add,
+              label: 'New file',
+              onTap: () => run(() => newFileFlow(context, dir)),
+            ),
+          SheetItem(
+            icon: IconsaxPlusBroken.element,
+            label: 'Terminal',
+            subtitle: 'New Ubuntu session',
+            onTap: () => run(() => openTerminalFlow(context)),
+          ),
+          SheetItem(
+            icon: IconsaxPlusBroken.command_square,
+            label: 'Command palette',
+            onTap: () => run(() => showCommandPalette(context)),
+          ),
+          SheetItem(
+            icon: IconsaxPlusBroken.setting_2,
+            label: 'Settings',
+            onTap: () => run(() => pushPage(context, const SettingsHome())),
+          ),
+          SheetItem(
+            icon: IconsaxPlusBroken.close_circle,
+            label: 'Exit TermCode',
+            danger: true,
+            onTap: () => run(SystemNavigator.pop),
+          ),
+        ],
+      );
+    },
+  );
+}
+
 // ------------------------------------------------------------------ tab bar
 
 /// The tab strip scrolls horizontally; the active (last opened) tab is
@@ -184,9 +262,7 @@ class _TabBarState extends State<_TabBar> {
     // A new tab was opened or the active tab changed: keep it visible.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final showTerm =
-          app.settings.s('termPlacement') == 'tab' && app.showTermTab;
-      if (showTerm) {
+      if (app.showTermTab) {
         final ctx = _termKey.currentContext;
         if (ctx != null) {
           Scrollable.ensureVisible(
@@ -212,7 +288,6 @@ class _TabBarState extends State<_TabBar> {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final c = context.c;
-    final termTab = s.settings.s('termPlacement') == 'tab';
     while (_keys.length < s.tabs.length) {
       _keys.add(GlobalKey());
     }
@@ -232,12 +307,11 @@ class _TabBarState extends State<_TabBar> {
               child: _TabPill(index: i),
             ),
           // terminal sessions live as pills in the same strip, like open files
-          if (termTab)
-            for (var i = 0; i < s.terms.length; i++)
-              KeyedSubtree(
-                key: i == s.activeTerm ? _termKey : null,
-                child: _TermPill(index: i),
-              ),
+          for (var i = 0; i < s.terms.length; i++)
+            KeyedSubtree(
+              key: i == s.activeTerm ? _termKey : null,
+              child: _TermPill(index: i),
+            ),
           Pressable(
             scale: 0.92,
             semanticLabel: 'New file',
@@ -554,27 +628,30 @@ class _CodeAreaState extends State<_CodeArea> {
     );
 
     if (st.b('autocomplete') && lang.mode != null) {
-      return EditorPinchZoom(
-        child: CodeAutocomplete(
-          viewBuilder: (context, notifier, onSelected) =>
-              _PromptList(notifier: notifier, onSelected: onSelected),
-          promptsBuilder: DefaultCodeAutocompletePromptsBuilder(
-            language: lang.mode,
-            keywordPrompts: promptsFor(lang),
-            relatedPrompts: relatedFor(lang),
-          ),
-          child: editor,
+      final withPrompts = CodeAutocomplete(
+        viewBuilder: (context, notifier, onSelected) =>
+            _PromptList(notifier: notifier, onSelected: onSelected),
+        promptsBuilder: DefaultCodeAutocompletePromptsBuilder(
+          language: lang.mode,
+          keywordPrompts: promptsFor(lang),
+          relatedPrompts: relatedFor(lang),
         ),
+        child: editor,
       );
+      // pinch zoom is opt-in (Settings → Editor): with it off, the raw
+      // pointer listener is not even in the tree
+      return st.b('pinchZoom')
+          ? EditorPinchZoom(child: withPrompts)
+          : withPrompts;
     }
-    return EditorPinchZoom(child: editor);
+    return st.b('pinchZoom') ? EditorPinchZoom(child: editor) : editor;
   }
 }
 
-/// Pinch to zoom the code font (10–24 pt, the same range as the setting).
-/// Uses a raw pointer listener — it never enters the gesture arena, so the
-/// editor keeps its taps, drags and selections untouched; only a real
-/// two-finger pinch is interpreted.
+/// Opt-in (Settings → Editor) pinch to zoom the code font (10–24 pt, the
+/// same range as the setting). Uses a raw pointer listener — it never
+/// enters the gesture arena, so the editor keeps its taps, drags and
+/// selections untouched; only a real two-finger pinch is interpreted.
 class EditorPinchZoom extends StatefulWidget {
   const EditorPinchZoom({super.key, required this.child});
   final Widget child;

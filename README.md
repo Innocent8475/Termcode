@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="docs/screenshot-editor.jpg" width="280" alt="TermCode editing a Dart file" />
+  <img src="docs/screenshot-1.jpg" width="180" alt="TermCode screenshot" />
+  <img src="docs/screenshot-2.jpg" width="180" alt="TermCode screenshot" />
+  <img src="docs/screenshot-3.jpg" width="180" alt="TermCode screenshot" />
+  <img src="docs/screenshot-4.jpg" width="180" alt="TermCode screenshot" />
+  <img src="docs/screenshot-5.jpg" width="180" alt="TermCode screenshot" />
 </p>
 
 # TermCode
@@ -12,7 +16,7 @@ One app, everything on your phone:
 
 | | |
 | --- | --- |
-| **Editor** | 25+ languages, autocomplete, code folding, find/replace, multi-tab, comment toggle, duplicate line, sort lines, case ops, pinch-to-zoom |
+| **Editor** | 25+ languages, autocomplete, code folding, find/replace, multi-tab, comment toggle, duplicate line, sort lines, case ops, opt-in pinch-to-zoom |
 | **Files** | Full file manager: internal storage, FTP/FTPS, SFTP and the Ubuntu container — copy, cut, paste and delete *across* storages in any direction |
 | **Git** | Pure Dart: init/clone, stage, diff, commit, branches, history, push/pull over smart HTTP and SSH |
 | **Terminal** | bash in a real Ubuntu 22.04 userland (proot), multiple sessions, Termux-style storage links |
@@ -55,9 +59,9 @@ flutter analyze          # lint (CI runs both)
 ### Editor that behaves like an editor
 re_editor under the hood: autocomplete with language keywords, folding from
 the gutter, find and replace, per-language comment tokens, smart bracket
-closing. Pinch anywhere to zoom the font (10–24 pt). Long-press a selection
-for the mobile toolbar. Slim scrollbars that fade in only while scrolling,
-like mobile editors should. Files, sessions and unsaved text survive an app
+closing. Opt-in pinch-to-zoom for the code font (Settings → Editor). Long-press
+a selection for the mobile toolbar. Slim scrollbars that fade in only while
+scrolling, like mobile editors should. Files and unsaved text survive an app
 restart.
 
 ### File manager across every storage
@@ -83,11 +87,11 @@ Termux users expect — `/sdcard`, `/storage/emulated/0`, `~/storage/*` — so
 `cd ~/storage/downloads && git clone …` just works. `apt update && apt
 install nodejs git` gives you a real toolchain.
 
-Multiple sessions, either as tabs in the editor area (default) or a bottom
-drawer (Settings → Terminal). Minimizing never kills the shells: a quiet
-foreground service keeps the process alive in the background, and sessions
-with their scrollback are restored after a crash or accidental swipe.
-Long-press a folder → "Open in Terminal" starts a shell right in it.
+Multiple sessions, each one a tab in the editor area next to your files —
+"Terminal" in the ⋮ menu opens a new bash every time. Minimizing never kills
+the shells: a quiet foreground service keeps the process alive in the
+background while you work elsewhere on the phone. Long-press a folder →
+"Open in Terminal" starts a shell right in it.
 
 ### Preview like a small browser
 A local HTTP server serves the open file (also from FTP) in a WebView:

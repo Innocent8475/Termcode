@@ -17,15 +17,17 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test(
-    'the terminal opens as a tab by default (old settings keep it)',
+    'the terminal has no placement setting anymore (always a tab)',
     () async {
-      expect(Settings.defaults['termPlacement'], 'tab');
+      // v10: termPlacement is gone; old blobs that still carry it load fine
+      // and the stale value is ignored (no default, no reader)
+      expect(Settings.defaults.containsKey('termPlacement'), isFalse);
       SharedPreferences.setMockInitialValues({
-        'settings':
-            '{"fontSize": 14}', // pre-v8 settings blob: no termPlacement
+        'settings': '{"fontSize": 14, "termPlacement": "drawer"}',
       });
       final s = await Settings.load(await SharedPreferences.getInstance());
-      expect(s.s('termPlacement'), 'tab');
+      expect(s.s('termPlacement'), '');
+      expect(s.b('pinchZoom'), isFalse); // the new gate, off by default
     },
   );
 
@@ -114,7 +116,7 @@ void main() {
       expect(app.termVisible, isFalse);
       app.terms.add(TermSession('1', maxLines: 500));
       app.activeTerm = 0;
-      // tab placement (default): toggle shows and minimizes the view only
+      // the terminal is always a tab: toggle shows and minimizes the view only
       app.toggleTerminal(true);
       expect(app.showTermTab, isTrue);
       expect(app.termVisible, isTrue);
@@ -122,14 +124,25 @@ void main() {
       expect(app.showTermTab, isFalse);
       expect(app.termVisible, isFalse);
       expect(app.terms, hasLength(1)); // still running, nothing was killed
-      // switching placement carries the visible state over
-      app.toggleTerminal(true);
-      app.setTerminalPlacement('drawer');
-      expect(app.terminalOpen, isTrue);
-      expect(app.showTermTab, isFalse);
-      app.setTerminalPlacement('tab');
-      expect(app.showTermTab, isTrue);
-      expect(app.terminalOpen, isFalse);
+      app.dispose();
+    },
+  );
+
+  test(
+    'closeTerminalTab drops the keep-alive once the last shell is gone',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final app = await AppState.create();
+      app.terms.add(TermSession('1', maxLines: 500));
+      app.terms.add(TermSession('2', maxLines: 500));
+      app.setActiveTerm(1);
+      expect(app.showTermTab, isTrue); // picking a pill shows the terminal
+      expect(app.currentTerm!.title, '2');
+      app.closeTerminalTab(1);
+      expect(app.currentTerm!.title, '1'); // clamped back to the live session
+      app.closeTerminalTab(0);
+      expect(app.terms, isEmpty);
+      expect(app.showTermTab, isFalse); // nothing left to show
       app.dispose();
     },
   );

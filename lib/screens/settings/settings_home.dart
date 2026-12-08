@@ -173,6 +173,13 @@ const _entries = <_Entry>[
     'Editor',
     toggleKey: 'finalNewline',
   ),
+  _Entry(
+    IconsaxPlusBroken.maximize_4,
+    'Pinch to zoom the font',
+    'Two fingers resize the code',
+    'Editor',
+    keywords: 'zoom font size pinch gesture',
+  ),
   // files
   _Entry(
     IconsaxPlusBroken.eye,
@@ -210,13 +217,6 @@ const _entries = <_Entry>[
     keywords: 'browser ftp sftp ubuntu storage',
   ),
   // terminal
-  _Entry(
-    IconsaxPlusBroken.element,
-    'Open terminal as',
-    'Tab or bottom drawer',
-    'Terminal',
-    keywords: 'placement view split',
-  ),
   _Entry(
     IconsaxPlusBroken.text_block,
     'Terminal font',
@@ -568,6 +568,13 @@ class EditorSettingsPage extends StatelessWidget {
               format: (v) => '${v.toStringAsFixed(1)} pt',
               onChanged: (v) => s.setSetting('fontSize', v),
             ),
+            SToggle(
+              icon: IconsaxPlusBroken.maximize_4,
+              title: 'Pinch to zoom the font',
+              subtitle: 'Two fingers grow and shrink the code (10–24 pt)',
+              value: st.b('pinchZoom'),
+              onChanged: (v) => s.setSetting('pinchZoom', v),
+            ),
             SSlider(
               icon: IconsaxPlusBroken.textalign_justifyleft,
               title: 'Line height',
@@ -835,19 +842,6 @@ class TerminalSettingsPage extends StatelessWidget {
           ),
         ),
         SGroup(
-          label: 'Placement',
-          rows: [
-            SChoice(
-              icon: IconsaxPlusBroken.element,
-              title: 'Open terminal as',
-              subtitle: 'A tab in the editor area, like open files, or the bottom drawer',
-              options: const [('tab', 'Tab'), ('drawer', 'Bottom drawer')],
-              selected: st.s('termPlacement'),
-              onChanged: (v) => s.setTerminalPlacement(v),
-            ),
-          ],
-        ),
-        SGroup(
           label: 'Display',
           rows: [
             SNav(
@@ -1113,7 +1107,7 @@ class AboutPage extends StatelessWidget {
             const SInfo(
               icon: IconsaxPlusBroken.info_circle,
               title: 'Version',
-              value: '0.6.0',
+              value: '0.6.1',
             ),
             SInfo(
               icon: IconsaxPlusBroken.text,
@@ -1265,7 +1259,7 @@ class TerminalFontPage extends StatelessWidget {
                         borderRadius: context.rad('smallCard'),
                       ),
                       child: Text(
-                        'root@ubuntu:/shared# apt install git\n[sudo] password for root: ********',
+                        'root@ubuntu:~/storage/downloads# apt install git\n[sudo] password for root: ********',
                         style: TextStyle(
                           fontFamily: f.family,
                           fontSize: st.d('termFontSize'),

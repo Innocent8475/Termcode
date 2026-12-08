@@ -1,27 +1,59 @@
 # TermCode — Changelog
 
-Everything done on top of the v6 project, in order: **v7.0** (Ubuntu
-terminal), **v7.1** (fixes & features), **v8** (review pass), **v8.1**
-(file manager, terminal as a tab, eruda console), **v9** (open-source
-release build).
+Everything done on top of the v6 project, newest first: **v10** (terminal
+as the only placement, ⋮ menu), **v9** (open-source release build), **v8.1**
+(file manager, terminal as a tab, eruda console), **v8** (review pass),
+**v7.1** (fixes & features), **v7.0** (Ubuntu terminal container).
 
 ---
 
-## v8 (review pass)
+## v10 — Terminal as the only placement, ⋮ menu (0.6.1)
 
-- **Terminal setup is a confirm popup.** Opening the terminal without Ubuntu now asks first
-  ("About 26 MB will be downloaded, checked and unpacked") and only downloads after
-  you tap Download. No download button inside the drawer anymore; it shows progress, and Retry only after a failure.
-  Every entry point (header button, Tools, command palette, "Open in Terminal") uses the same flow.
-- **Ubuntu download is verified and resumable.** The image is checked against Ubuntu's published
-  `SHA256SUMS`; a mismatch deletes the file and reports it. An interrupted download continues from where it stopped
-  (HTTP Range) instead of starting over.
-- **apt works cleanly under PRoot:** `APT::Sandbox::User "root"` is written into the container.
-- **Richer terminal welcome:** version, where phone storage is mounted (`/shared`), first-run commands.
-- **SFTP bug fixes.** Error messages printed `Closure: ...` instead of the real reason (string
-  interpolation). The "accept any host key" switch was ignored by the real connection; it only affected Test.
-- **SFTP host keys: trust on first use.** The first connection pins the server key; a changed key is refused with a clear message
-  unless "Accept a changed host key" is on. A "Forget" row in the connection form clears the pin.
+### Terminal
+- **Always a tab.** The bottom drawer placement is gone (Settings →
+  Terminal → Placement with it): sessions are pills in the editor tab
+  strip, one ⋮-menu entry, one behaviour.
+- **"Terminal" now means a NEW session.** The header's terminal button
+  became a normal ⋮ more menu (Save, Save all, New file, Run/preview,
+  Find in file, Terminal, Command palette, Settings, Exit). Every
+  Terminal tap opens a fresh bash tab — that is the design; hide the
+  view by tapping a file tab.
+- **No more terminal restore.** Sessions are never reloaded from the
+  previous run anymore — opening the terminal always starts fresh; the
+  stale "termSessions" preference is cleaned up on boot.
+- **The pane's toolbar is gone** (New / Paste / Minimize at the top):
+  the terminal view is just the terminal now.
+
+### Ubuntu install flow (the big fix)
+- **The installer never showed in tab mode**: after agreeing to "Set up
+  Ubuntu?" nothing appeared — the terminal surface was only built with
+  live sessions, so the download ran invisible and the finished
+  container never auto-started a shell. The surface now shows for the
+  installer and "Starting the shell…" too.
+- The installer has a **"Set up Ubuntu" button** (and Retry after a
+  failure) instead of the dead-end "close and reopen it to set up".
+- The progress bar resets between phases: "Extracting…"/"Verifying…"
+  now show an indeterminate bar instead of a frozen 100% from the
+  download.
+
+### Storage layout
+- **One shared-storage path: `~/storage`.** The extra `/shared` mount
+  and `~/shared` link are gone (removed on upgrade too); `~/storage/
+  downloads|dcim|…` and the Termux paths `/sdcard`, `/storage/self/
+  primary` stay. "Open in Terminal" on a shared-storage folder now
+  starts in the real `/storage/emulated/0/…` path.
+
+### Menus
+- **Explorer ⋮ menu: "Open in Terminal"** added (the menu with Close
+  folder) — a shell in the project root, like the tree's folder
+  long-press.
+
+### Settings
+- **Pinch to zoom is opt-in** (Settings → Editor, off by default); the
+  pointer listener is not even in the tree while it is off.
+
+### Repo
+- README gallery replaced with five current screenshots.
 
 ## v9 — Open-source release build (0.6.0)
 
@@ -137,72 +169,21 @@ release build).
 - Terminal status row / key bar hide while a terminal tab is active;
   `flutter analyze` clean; 31/31 tests pass (7 new for v8.1).
 
-## v7.0 — Ubuntu terminal container
+## v8 (review pass)
 
-### Terminal: real Ubuntu on Android
-- bash runs inside a full Ubuntu 22.04 userland via **proot** (proot +
-  loader + libtalloc + libandroid-shmem bundled as jniLibs for arm64,
-  armeabi-v7a and x86_64).
-- Rootfs (~26 MB) is **downloaded and unpacked on first terminal open**,
-  with live progress; the drawer shows the installer until it is ready.
-- Android shared storage is mounted at **/shared** inside the container.
-- DNS (`resolv.conf`) is derived from the device's DNS with public
-  fallbacks; a friendly prompt and aliases (`ll`, `la`, `update`) are
-  written to the container's `.bashrc`.
-- The app's Android group IDs are synced into the container's
-  `/etc/group` so bash stops printing
-  `groups: cannot find name for group ID …`.
-
-### Tar extractor (rootfs unpacking) — rewritten and hardened
-- Understands **PAX and GNU tar records** — no "PaxHeaders" junk files are
-  ever extracted (previously they polluted the rootfs).
-- Extracts in a **background isolate** so the UI never freezes, with a live
-  progress report.
-- Preserves **setuid/setgid bits** in the mode pass.
-- A corrupted header aborts with an error instead of scraping junk.
-- The container is only marked ready after **key files are validated**
-  (missing-file detection, optional full-rootfs junk scan).
-
-### proot reliability fixes
-- `--link2symlink`: Android SELinux denies apps the `link(2)` syscall dpkg
-  uses for its status-database backup — without the flag `apt`/`dpkg`
-  failed with EACCES. With it, package management behaves exactly like on
-  a real system.
-- `libtalloc.so.2` is copied under its real SONAME into the app's
-  hostlibs dir (jniLibs naming rules) so `LD_LIBRARY_PATH` finds it —
-  the old `LD_PRELOAD` trick leaked into the container and printed
-  errors on every shell.
-- **SIGWINCH is sent manually** after every resize (flutter_pty only
-  updates the kernel window size) and the pty size is synced after the
-  first layout — previously typed lines seemed to disappear because the
-  shell kept wrapping at 80 columns.
-
-### Storage location
-- The rootfs, home and config live in the app's **internal storage**
-  (`/data/data/<package>/files`): the shared `Android/data` folder is
-  noexec and case-insensitive, so proot could never run from there.
-- One-time migration carries config/themes/home files over from the old
-  shared-storage location and deletes the useless legacy container.
-- To keep executing binaries from internal storage the app **targets
-  API 28** (same reason Termux does); compileSdk stays current.
-
-### Editor / terminal rendering (vendored forks)
-- **xterm 4.0.0 fork** (`packages/xterm`): long lines wrap **whole words**
-  to the next line instead of splitting them mid-word.
-- **re_editor 0.10.0 fork** (`packages/re_editor`): adds a `fontWeight`
-  field to `CodeEditorStyle` so the terminal/editor can use Medium fonts.
-- `CabinetGrotesk` UI font and additional bundled code fonts.
-
-### App wiring
-- `MainActivity` exposes a **native env channel** (native library dir, ABI,
-  64-bit) so Dart knows which rootfs to download and where proot runs.
-- The Ubuntu home is browsable in the app: **Open from → Ubuntu**
-  (app-private; other apps can't see it; symlinks show).
-- Terminal settings: font family (or follow the app font), weight, size,
-  word wrap, scrollback, extra-keys row.
-- Tests added: `tar_extract_test` (14 cases), `word_wrap_test`.
-
----
+- **Terminal setup is a confirm popup.** Opening the terminal without Ubuntu now asks first
+  ("About 26 MB will be downloaded, checked and unpacked") and only downloads after
+  you tap Download. No download button inside the drawer anymore; it shows progress, and Retry only after a failure.
+  Every entry point (header button, Tools, command palette, "Open in Terminal") uses the same flow.
+- **Ubuntu download is verified and resumable.** The image is checked against Ubuntu's published
+  `SHA256SUMS`; a mismatch deletes the file and reports it. An interrupted download continues from where it stopped
+  (HTTP Range) instead of starting over.
+- **apt works cleanly under PRoot:** `APT::Sandbox::User "root"` is written into the container.
+- **Richer terminal welcome:** version, where phone storage is mounted (`/shared`), first-run commands.
+- **SFTP bug fixes.** Error messages printed `Closure: ...` instead of the real reason (string
+  interpolation). The "accept any host key" switch was ignored by the real connection; it only affected Test.
+- **SFTP host keys: trust on first use.** The first connection pins the server key; a changed key is refused with a clear message
+  unless "Accept a changed host key" is on. A "Forget" row in the connection form clears the pin.
 
 ## v7.1 — Fixes & features (latest build)
 
@@ -273,3 +254,70 @@ release build).
 ### Quality
 - `flutter analyze`: clean. Tests: **24/24 pass** (3 new:
   media viewer mapping, dirty-baseline regression, font-size migration).
+
+## v7.0 — Ubuntu terminal container
+
+### Terminal: real Ubuntu on Android
+- bash runs inside a full Ubuntu 22.04 userland via **proot** (proot +
+  loader + libtalloc + libandroid-shmem bundled as jniLibs for arm64,
+  armeabi-v7a and x86_64).
+- Rootfs (~26 MB) is **downloaded and unpacked on first terminal open**,
+  with live progress; the drawer shows the installer until it is ready.
+- Android shared storage is mounted at **/shared** inside the container.
+- DNS (`resolv.conf`) is derived from the device's DNS with public
+  fallbacks; a friendly prompt and aliases (`ll`, `la`, `update`) are
+  written to the container's `.bashrc`.
+- The app's Android group IDs are synced into the container's
+  `/etc/group` so bash stops printing
+  `groups: cannot find name for group ID …`.
+
+### Tar extractor (rootfs unpacking) — rewritten and hardened
+- Understands **PAX and GNU tar records** — no "PaxHeaders" junk files are
+  ever extracted (previously they polluted the rootfs).
+- Extracts in a **background isolate** so the UI never freezes, with a live
+  progress report.
+- Preserves **setuid/setgid bits** in the mode pass.
+- A corrupted header aborts with an error instead of scraping junk.
+- The container is only marked ready after **key files are validated**
+  (missing-file detection, optional full-rootfs junk scan).
+
+### proot reliability fixes
+- `--link2symlink`: Android SELinux denies apps the `link(2)` syscall dpkg
+  uses for its status-database backup — without the flag `apt`/`dpkg`
+  failed with EACCES. With it, package management behaves exactly like on
+  a real system.
+- `libtalloc.so.2` is copied under its real SONAME into the app's
+  hostlibs dir (jniLibs naming rules) so `LD_LIBRARY_PATH` finds it —
+  the old `LD_PRELOAD` trick leaked into the container and printed
+  errors on every shell.
+- **SIGWINCH is sent manually** after every resize (flutter_pty only
+  updates the kernel window size) and the pty size is synced after the
+  first layout — previously typed lines seemed to disappear because the
+  shell kept wrapping at 80 columns.
+
+### Storage location
+- The rootfs, home and config live in the app's **internal storage**
+  (`/data/data/<package>/files`): the shared `Android/data` folder is
+  noexec and case-insensitive, so proot could never run from there.
+- One-time migration carries config/themes/home files over from the old
+  shared-storage location and deletes the useless legacy container.
+- To keep executing binaries from internal storage the app **targets
+  API 28** (same reason Termux does); compileSdk stays current.
+
+### Editor / terminal rendering (vendored forks)
+- **xterm 4.0.0 fork** (`packages/xterm`): long lines wrap **whole words**
+  to the next line instead of splitting them mid-word.
+- **re_editor 0.10.0 fork** (`packages/re_editor`): adds a `fontWeight`
+  field to `CodeEditorStyle` so the terminal/editor can use Medium fonts.
+- `CabinetGrotesk` UI font and additional bundled code fonts.
+
+### App wiring
+- `MainActivity` exposes a **native env channel** (native library dir, ABI,
+  64-bit) so Dart knows which rootfs to download and where proot runs.
+- The Ubuntu home is browsable in the app: **Open from → Ubuntu**
+  (app-private; other apps can't see it; symlinks show).
+- Terminal settings: font family (or follow the app font), weight, size,
+  word wrap, scrollback, extra-keys row.
+- Tests added: `tar_extract_test` (14 cases), `word_wrap_test`.
+
+---
