@@ -399,7 +399,10 @@ class _TreeRow extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppText.fileName.copyWith(
-                  color: entry.isHidden ? c.muted : c.ink,
+                  // cut entries stay dimmed until they are pasted
+                  color: entry.isHidden || s.isCut(entry.path)
+                      ? c.muted
+                      : c.ink,
                 ),
               ),
             ),

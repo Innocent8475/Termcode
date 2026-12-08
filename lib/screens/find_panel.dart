@@ -9,164 +9,190 @@ import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import '../widgets/pressable.dart';
 
-/// Find / replace bar shown above the code (re_editor's CodeFindController).
-class FindPanel extends StatelessWidget implements PreferredSizeWidget {
-  const FindPanel({
-    super.key,
-    required this.controller,
-    required this.readOnly,
-  });
-  final CodeFindController controller;
-  final bool readOnly;
+/// Find & replace as a popup dialog over the editor — a real one, with both
+/// fields, the match count, the case / regex toggles and prev / next /
+/// replace / replace-all in one place. re_editor's [CodeFindController]
+/// drives the matches; the editor behind highlights them and scrolls.
+class FindReplaceDialog extends StatelessWidget {
+  const FindReplaceDialog({super.key, required this.find});
+  final CodeFindController find;
 
-  static const _row = 42.0;
-
-  @override
-  Size get preferredSize {
-    final v = controller.value;
-    if (v == null) return Size.zero;
-    return Size.fromHeight(16 + _row + (v.replaceMode ? _row + 6 : 0));
-  }
+  static const _row = 44.0;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     return ValueListenableBuilder<CodeFindValue?>(
-      valueListenable: controller,
+      valueListenable: find,
       builder: (context, v, _) {
         if (v == null) return const SizedBox.shrink();
         final r = v.result;
         final label = r == null || r.matches.isEmpty
             ? (v.option.pattern.isEmpty ? '' : 'No results')
             : '${max(0, r.index) + 1}/${r.matches.length}';
+
         Widget field(
           TextEditingController ctl,
           FocusNode? node,
           String hint, {
           Widget? trailing,
-        }) => Expanded(
-          child: Container(
-            height: _row,
-            padding: const EdgeInsets.only(left: 14, right: 6),
-            decoration: BoxDecoration(
-              color: c.neutral,
-              borderRadius: context.rad('input'),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: ctl,
-                    focusNode: node,
-                    cursorColor: c.ink,
-                    style: AppText.input.copyWith(color: c.ink, fontSize: 16),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      border: InputBorder.none,
-                      hintText: hint,
-                      hintStyle: AppText.input.copyWith(
-                        color: c.hint,
-                        fontSize: 16,
-                      ),
-                    ),
-                  ),
-                ),
-                ?trailing,
-              ],
-            ),
-          ),
-        );
-        Widget small(Widget child, VoidCallback f, {bool on = false}) =>
-            Pressable(
-              scale: 0.9,
-              onTap: f,
-              builder: (_, _) => Container(
-                width: 34,
-                height: 30,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: on ? c.btnBg : Colors.transparent,
-                  borderRadius: context.rad('smallElement'),
-                ),
-                child: child,
-              ),
-            );
-        Widget txt(String t, bool on) => Text(
-          t,
-          style: AppText.label.copyWith(
-            color: on ? c.btnFg : c.muted,
-            fontSize: 14,
-          ),
-        );
-        Widget icon(IconData i, VoidCallback f) => Pressable(
-          scale: 0.9,
-          onTap: f,
-          builder: (_, _) => SizedBox(
-            width: 36,
-            height: _row,
-            child: Icon(i, size: 20, color: c.ink),
-          ),
-        );
-        return Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+          ValueChanged<String>? onSubmitted,
+        }) => Container(
+          height: _row,
+          padding: const EdgeInsets.only(left: 14, right: 6),
           decoration: BoxDecoration(
-            color: c.surface,
-            border: Border(bottom: BorderSide(color: c.border, width: 0.6)),
+            color: c.neutral,
+            borderRadius: context.rad('input'),
           ),
-          child: Column(
+          child: Row(
             children: [
-              Row(
-                children: [
-                  field(
-                    controller.findInputController,
-                    controller.findInputFocusNode,
-                    'Find',
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          label,
-                          style: AppText.caption.copyWith(color: c.muted),
-                        ),
-                        const SizedBox(width: 4),
-                        small(
-                          txt('Aa', v.option.caseSensitive),
-                          controller.toggleCaseSensitive,
-                          on: v.option.caseSensitive,
-                        ),
-                        small(
-                          txt('.*', v.option.regex),
-                          controller.toggleRegex,
-                          on: v.option.regex,
-                        ),
-                      ],
+              Expanded(
+                child: TextField(
+                  controller: ctl,
+                  focusNode: node,
+                  cursorColor: c.ink,
+                  style: AppText.input.copyWith(color: c.ink, fontSize: 16),
+                  onSubmitted: onSubmitted,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    hintText: hint,
+                    hintStyle: AppText.input.copyWith(
+                      color: c.hint,
+                      fontSize: 16,
                     ),
                   ),
-                  icon(IconsaxPlusBroken.arrow_up_2, controller.previousMatch),
-                  icon(IconsaxPlusBroken.arrow_down_1, controller.nextMatch),
-                  icon(IconsaxPlusBroken.close_circle, controller.close),
-                ],
-              ),
-              if (v.replaceMode) ...[
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    field(
-                      controller.replaceInputController,
-                      controller.replaceInputFocusNode,
-                      'Replace',
-                    ),
-                    icon(IconsaxPlusBroken.edit_2, controller.replaceMatch),
-                    icon(
-                      IconsaxPlusBroken.refresh,
-                      controller.replaceAllMatches,
-                    ),
-                    const SizedBox(width: 36),
-                  ],
                 ),
-              ],
+              ),
+              ?trailing,
             ],
           ),
+        );
+
+        Widget toggle(String t, bool on, VoidCallback f) => Pressable(
+          scale: 0.9,
+          semanticLabel: t,
+          onTap: f,
+          builder: (_, _) => Container(
+            width: 34,
+            height: 30,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: on ? c.btnBg : Colors.transparent,
+              borderRadius: context.rad('smallElement'),
+            ),
+            child: Text(
+              t,
+              style: AppText.label.copyWith(
+                color: on ? c.btnFg : c.muted,
+                fontSize: 14,
+              ),
+            ),
+          ),
+        );
+
+        Widget action(
+          IconData icon,
+          String label,
+          VoidCallback f, {
+          bool last = false,
+        }) => Expanded(
+          child: Pressable(
+            scale: 0.94,
+            semanticLabel: label,
+            onTap: f,
+            builder: (_, pressed) => Container(
+              height: 46,
+              margin: EdgeInsets.only(right: last ? 0 : 8),
+              decoration: BoxDecoration(
+                color: pressed ? c.neutralActive : c.neutral,
+                borderRadius: context.rad('smallElement'),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 19, color: c.ink),
+                  const SizedBox(height: 3),
+                  Text(label, style: AppText.caption.copyWith(color: c.muted)),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Find & replace',
+                    style: AppText.pageTitle.copyWith(color: c.ink),
+                  ),
+                ),
+                Pressable(
+                  scale: 0.9,
+                  semanticLabel: 'Close',
+                  onTap: () => Navigator.pop(context),
+                  builder: (_, _) => Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Icon(
+                      IconsaxPlusBroken.close_circle,
+                      size: 22,
+                      color: c.muted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            field(
+              find.findInputController,
+              find.findInputFocusNode,
+              'Find',
+              onSubmitted: (_) => find.nextMatch(),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(label, style: AppText.caption.copyWith(color: c.muted)),
+                  const SizedBox(width: 4),
+                  toggle(
+                    'Aa',
+                    v.option.caseSensitive,
+                    find.toggleCaseSensitive,
+                  ),
+                  toggle('.*', v.option.regex, find.toggleRegex),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            field(
+              find.replaceInputController,
+              find.replaceInputFocusNode,
+              'Replace with',
+              onSubmitted: (_) => find.replaceMatch(),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                action(
+                  IconsaxPlusBroken.arrow_up_2,
+                  'Previous',
+                  find.previousMatch,
+                ),
+                action(IconsaxPlusBroken.arrow_down_1, 'Next', find.nextMatch),
+                action(IconsaxPlusBroken.edit_2, 'Replace', find.replaceMatch),
+                action(
+                  IconsaxPlusBroken.refresh,
+                  'Replace all',
+                  find.replaceAllMatches,
+                  last: true,
+                ),
+              ],
+            ),
+          ],
         );
       },
     );

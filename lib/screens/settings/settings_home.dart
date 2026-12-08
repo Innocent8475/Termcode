@@ -1107,7 +1107,7 @@ class AboutPage extends StatelessWidget {
             const SInfo(
               icon: IconsaxPlusBroken.info_circle,
               title: 'Version',
-              value: '0.6.1',
+              value: '0.7.0',
             ),
             SInfo(
               icon: IconsaxPlusBroken.text,
@@ -1259,7 +1259,8 @@ class TerminalFontPage extends StatelessWidget {
                         borderRadius: context.rad('smallCard'),
                       ),
                       child: Text(
-                        'root@ubuntu:~/storage/downloads# apt install git\n[sudo] password for root: ********',
+                        'user@ubuntu:~/storage/downloads\$ sudo apt install git\n'
+                        'Reading package lists... Done',
                         style: TextStyle(
                           fontFamily: f.family,
                           fontSize: st.d('termFontSize'),

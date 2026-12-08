@@ -23,7 +23,6 @@ import '../widgets/round_button.dart';
 import '../widgets/sheets.dart';
 import '../widgets/toast.dart';
 import 'file_actions.dart';
-import 'find_panel.dart';
 import 'palette.dart';
 import 'preview_screen.dart';
 import 'settings/settings_home.dart';
@@ -163,8 +162,9 @@ class EditorView extends StatelessWidget {
 }
 
 /// The editor header's ⋮ menu: the actions for the file in front of you
-/// and the app-level ones. "Terminal" opens a NEW bash session on every
-/// tap — that is the design; hide the view by tapping a file tab.
+/// and the app-level ones. "Terminal" shows the terminal tab like any
+/// other tab; more sessions come from "New terminal session" (or a pill's
+/// long-press).
 void showEditorMenu(BuildContext context) {
   final s = AppScope.read(context);
   final tab = s.active;
@@ -214,8 +214,14 @@ void showEditorMenu(BuildContext context) {
           SheetItem(
             icon: IconsaxPlusBroken.element,
             label: 'Terminal',
-            subtitle: 'New Ubuntu session',
+            subtitle: 'Show the terminal tab',
             onTap: () => run(() => openTerminalFlow(context)),
+          ),
+          SheetItem(
+            icon: IconsaxPlusBroken.add,
+            label: 'New terminal session',
+            subtitle: 'Another Ubuntu shell tab',
+            onTap: () => run(() => openTerminalFlow(context, newSession: true)),
           ),
           SheetItem(
             icon: IconsaxPlusBroken.command_square,
@@ -333,10 +339,48 @@ class _TabBarState extends State<_TabBar> {
   }
 }
 
-/// A terminal session as a tab pill (the "terminal as a tab" placement).
+/// A terminal session as a tab pill (the "terminal as a tab" placement):
+/// tap opens it, long-press offers session actions, the pill's × closes it —
+/// exactly like the file pills.
 class _TermPill extends StatelessWidget {
   const _TermPill({required this.index});
   final int index;
+
+  void _menu(BuildContext context, AppState s) {
+    showAppSheet<void>(
+      context,
+      builder: (ctx) {
+        void run(VoidCallback f) {
+          Navigator.pop(ctx);
+          f();
+        }
+
+        return SheetList(
+          children: [
+            const SheetLabel('Terminal'),
+            SheetItem(
+              icon: IconsaxPlusBroken.add,
+              label: 'New terminal session',
+              subtitle: 'Another Ubuntu shell tab',
+              onTap: () => run(() => s.newTerminal()),
+            ),
+            SheetItem(
+              icon: IconsaxPlusBroken.close_circle,
+              label: 'Close this session',
+              onTap: () => run(() => s.closeTerminalTab(index)),
+            ),
+            if (s.terms.length > 1)
+              SheetItem(
+                icon: IconsaxPlusBroken.close_square,
+                label: 'Close all sessions',
+                danger: true,
+                onTap: () => run(s.closeAllTerminals),
+              ),
+          ],
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -350,6 +394,7 @@ class _TermPill extends StatelessWidget {
       child: Pressable(
         scale: 0.97,
         onTap: () => s.setActiveTerm(index),
+        onLongPress: () => _menu(context, s),
         builder: (_, _) => AnimatedContainer(
           duration: context.cfg.motion('base'),
           height: context.sz('tab'),
@@ -445,6 +490,13 @@ class _TabPill extends StatelessWidget {
                 showToast(context, 'Path copied');
               }),
             ),
+            if (tab.preview)
+              SheetItem(
+                icon: IconsaxPlusBroken.tick_circle,
+                label: 'Keep open',
+                subtitle: 'Stop this tab making room for the next file',
+                onTap: () => run(() => s.pinTab(tab)),
+              ),
           ],
         );
       },
@@ -456,7 +508,9 @@ class _TabPill extends StatelessWidget {
     final s = AppScope.of(context);
     final c = context.c;
     final tab = s.tabs[index];
-    final active = index == s.activeIndex;
+    // while the terminal is on screen no file tab is "in front" — exactly
+    // one pill may look active at a time
+    final active = index == s.activeIndex && !s.showTermTab;
     return Padding(
       padding: const EdgeInsets.only(right: 6),
       child: Pressable(
@@ -484,6 +538,9 @@ class _TabPill extends StatelessWidget {
                 style: AppText.bodyMedium.copyWith(
                   color: active ? c.ink : c.muted,
                   fontSize: 16,
+                  // a preview tab (it makes room for the next opened file)
+                  // is italic, like in desktop editors
+                  fontStyle: tab.preview ? FontStyle.italic : null,
                 ),
               ),
               if (tab.dirty) ...[
@@ -521,6 +578,18 @@ class _TabPill extends StatelessWidget {
 
 // ---------------------------------------------------------------- code area
 
+/// re_editor requires a PreferredSizeWidget from findBuilder, but find &
+/// replace is the popup dialog (findFlow) — this renders nothing at all.
+class _HiddenFindPanel extends StatelessWidget implements PreferredSizeWidget {
+  const _HiddenFindPanel();
+
+  @override
+  Size get preferredSize => Size.zero;
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
 class _CodeArea extends StatefulWidget {
   const _CodeArea({super.key, required this.tab});
   final EditorTab tab;
@@ -557,8 +626,9 @@ class _CodeAreaState extends State<_CodeArea> {
     final editor = CodeEditor(
       controller: tab.controller,
       findController: _find,
-      findBuilder: (context, controller, readOnly) =>
-          FindPanel(controller: controller, readOnly: readOnly),
+      // find & replace lives as a popup dialog (findFlow); the built-in bar
+      // above the code stays hidden
+      findBuilder: (context, controller, readOnly) => const _HiddenFindPanel(),
       wordWrap: st.b('wordWrap'),
       autocompleteSymbols: st.b('autoClose'),
       chunkAnalyzer: folding

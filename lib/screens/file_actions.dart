@@ -437,13 +437,16 @@ Future<void> closeTabFlow(BuildContext context, int index) async {
   if (i >= 0) app.closeTab(i);
 }
 
-/// Opens the terminal — as a NEW session every time it is called (the more
-/// menu, the palette, the sidebar, "Open in Terminal" on a folder): tapping
-/// Terminal again simply adds another bash tab. Hiding the terminal view is
-/// done by tapping a file tab. When Ubuntu is not installed yet it first
-/// explains what will happen and only downloads after the user agrees; the
-/// terminal then shows the progress and opens a shell when it is done.
-Future<void> openTerminalFlow(BuildContext context, {String? cwd}) async {
+/// Opens the terminal like a tab: shows the terminal view, and only starts
+/// the first session when none exists (the pill's × closes it, long-press
+/// offers session actions). A NEW session — explicitly requested, or a
+/// shell in a specific folder ("Open in Terminal") — comes from
+/// [newSession] / [cwd].
+Future<void> openTerminalFlow(
+  BuildContext context, {
+  String? cwd,
+  bool newSession = false,
+}) async {
   final app = AppScope.read(context);
   final u = app.ubuntu;
   if (!app.realStorage) {
@@ -452,10 +455,12 @@ Future<void> openTerminalFlow(BuildContext context, {String? cwd}) async {
   }
   if (u.ready) {
     if (cwd != null) {
-      await app.openTerminalIn(cwd);
-    } else {
+      await app.openTerminalIn(cwd); // a shell in THIS folder
+    } else if (newSession) {
       await app.newTerminal();
       app.toggleTerminal(true);
+    } else {
+      app.toggleTerminal(true); // creates only the very first session
     }
     return;
   }

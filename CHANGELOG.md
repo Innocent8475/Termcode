@@ -1,13 +1,68 @@
 # TermCode — Changelog
 
-Everything done on top of the v6 project, newest first: **v10** (terminal
-as the only placement, ⋮ menu), **v9** (open-source release build), **v8.1**
+Everything done on top of the v6 project, newest first: **v11** (normal
+user, file manager from /, tab & find popups), **v10** (terminal as the
+only placement, ⋮ menu), **v9** (open-source release build), **v8.1**
 (file manager, terminal as a tab, eruda console), **v8** (review pass),
 **v7.1** (fixes & features), **v7.0** (Ubuntu terminal container).
 
 ---
 
-## v10 — Terminal as the only placement, ⋮ menu (0.6.1)
+## v11 — A normal user, the whole filesystem, real tabs (0.7.0)
+
+### Terminal: `user`, not `root`
+- **Why it was root:** PRoot cannot run setuid binaries, so a normal
+  account could never elevate with the real sudo package — faking root
+  for everything was the shortcut. **Now fixed:** the shell logs in as
+  `user` (uid 1000, home `/home/user`), and a `sudo` shim re-runs commands
+  through the bundled proot with a fake root id, which is exactly what
+  apt/dpkg check. `sudo apt install git` works like on a desktop;
+  `sudo -i` gives a root shell (red prompt). No password — the container
+  only ever has the app's own privileges anyway.
+- **Old installs migrate on the next session**: everything from /root
+  moves to /home/user, no file is lost.
+- The user's prompt is green, root's is red; the welcome text shows the
+  sudo-first commands.
+
+### File manager: the whole system
+- **Ubuntu is browsed from `/`** now (bin, etc, home, usr …), not from
+  the home folder — no auto-navigation, like any Linux file manager.
+- The bar reads **Cancel / Open** (a selection: Cancel / Open / Cut /
+  Copy); **Paste appears only while the clipboard actually holds
+  something**, never as a dead disabled button.
+- **Open behaves like a picker**: one entry opens it (file in the editor,
+  folder as the project) and closes the manager; several entries open
+  every file as tabs of one project.
+- **Cut entries stay dimmed** (tree and file manager) until they are
+  pasted; **cut + paste into the same folder is a no-op** instead of
+  renaming everything to "name copy".
+
+### Terminal as a tab, for real
+- **"Terminal" shows the terminal tab** — it only starts the very first
+  session when none exists. Extra shells come from "New terminal session"
+  (⋮ menu, palette) or a **long-press on a session pill** (New / Close /
+  Close all). No more bash-session pile-up from every menu tap.
+- **Tapping the active file tab while the terminal is on screen switches
+  back to the file** (the pill used to be a no-op — the view was stuck),
+  and while the terminal is shown no file pill is highlighted: exactly
+  one active tab at a time.
+
+### Preview tabs
+- **An opened-but-untouched file no longer lingers**: it opens as a
+  *preview* tab (italic) and is replaced by the next opened file.
+  **Editing it, re-opening it or "Keep open" (tab long-press) pins it.**
+  The restored session contains only tabs that earned their place.
+
+### Find & replace: a real popup
+- The bar that covered the code is gone — **a dialog over the editor**
+  with both fields (find pre-filled from the selection), the match
+  count, Aa / .* toggles and Previous / Next / Replace / Replace all.
+  The editor behind highlights the matches and scrolls to them;
+  closing the popup clears them.
+
+---
+
+## v10 — Terminal as the only placement, ⋮ menu (0.6.2)
 
 ### Terminal
 - **Always a tab.** The bottom drawer placement is gone (Settings →
@@ -37,11 +92,12 @@ as the only placement, ⋮ menu), **v9** (open-source release build), **v8.1**
   download.
 
 ### Storage layout
-- **One shared-storage path: `~/storage`.** The extra `/shared` mount
-  and `~/shared` link are gone (removed on upgrade too); `~/storage/
-  downloads|dcim|…` and the Termux paths `/sdcard`, `/storage/self/
-  primary` stay. "Open in Terminal" on a shared-storage folder now
-  starts in the real `/storage/emulated/0/…` path.
+- **`~/storage` stays normal; only the duplicate `~/shared` is removed**
+  (cleaned up on upgrade). `~/storage/shared|downloads|dcim|…`, the
+  container-root `/shared` shortcut and the Termux paths `/sdcard`,
+  `/storage/self/primary` all stay. "Open in Terminal" on a shared-storage
+  folder now starts in the real `/storage/emulated/0/…` path. The exact
+  link set is pinned by `test/storage_links_test.dart`.
 
 ### Menus
 - **Explorer ⋮ menu: "Open in Terminal"** added (the menu with Close

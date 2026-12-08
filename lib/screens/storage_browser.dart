@@ -438,10 +438,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
               SheetItem(
                 icon: IconsaxPlusBroken.folder_favorite,
                 label: 'Open as project',
-                onTap: () => run(
-                  () =>
-                      guard(context, () => app.openProject(_service!, e.path)),
-                ),
+                onTap: () => run(() => _openProjectAndClose(e.path)),
               ),
             if (canTerminal)
               SheetItem(
@@ -579,13 +576,65 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
   }
 
   /// Opens a file from any storage as a project rooted at its folder, then
-  /// opens the file itself — a real file manager "open".
+  /// opens the file itself — a real file manager "open", closing the manager
+  /// like a system picker does.
   Future<void> _openInEditor(FsEntry e) async {
     final app = AppScope.read(context);
     final dir = dirName(e.path);
     final ok = await guard(context, () => app.openProject(_service!, dir));
     if (!ok || !mounted) return;
     await guard(context, () => app.openFile(e.path));
+    if (mounted) Navigator.pop(context);
+  }
+
+  /// Opens [path] as the project and closes the manager (entry menu's
+  /// "Open as project", the bar's Open).
+  Future<void> _openProjectAndClose(String path) async {
+    final ok = await guard(
+      context,
+      () => AppScope.read(context).openProject(_service!, path),
+    );
+    if (ok && mounted) Navigator.pop(context);
+  }
+
+  /// The bar's Open with nothing selected: the folder on screen becomes the
+  /// project.
+  Future<void> _openCurrentFolder() => _openProjectAndClose(_path);
+
+  /// The bar's Open with a selection: one entry behaves like a tap on it;
+  /// several open every file of the selection as tabs of one project.
+  Future<void> _openSelection() async {
+    final sel = _selected.toList();
+    if (sel.isEmpty) return;
+    final app = AppScope.read(context);
+    final svc = _service!;
+    final byPath = {for (final e in _entries) e.path: e};
+    bool isDir(String p) => byPath[p]?.isDir ?? false;
+    final ok = await guard(context, () async {
+      if (sel.length == 1) {
+        final p = sel.first;
+        if (isDir(p)) {
+          await app.openProject(svc, p);
+        } else {
+          await app.openProject(svc, dirName(p));
+          await app.openFile(p);
+        }
+        return;
+      }
+      // several: the first folder becomes the project, files open in tabs
+      String? folder;
+      for (final p in sel) {
+        if (isDir(p)) {
+          folder = p;
+          break;
+        }
+      }
+      await app.openProject(svc, folder ?? dirName(sel.first));
+      for (final p in sel) {
+        if (!isDir(p)) await app.openFile(p);
+      }
+    });
+    if (ok && mounted) Navigator.pop(context);
   }
 
   /// Paste the cross-storage clipboard into the current folder.
@@ -751,86 +800,91 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                 bottom: 0,
                 child: BottomVeil(
                   side: g,
+                  // the manager bar reads like a picker: Cancel / Open —
+                  // Cut and Copy join while something is selected, Paste
+                  // only while the clipboard actually holds something
                   child: _manager
-                      ? Row(
-                          children: [
-                            if (_selected.isNotEmpty) ...[
-                              Expanded(
-                                child: AppButton(
-                                  label: 'Clear (${_selected.length})',
-                                  kind: AppButtonKind.secondary,
-                                  onTap: () => setState(() {
-                                    _selected.clear();
-                                    _selecting = false;
-                                  }),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: AppButton(
-                                  label: 'Cut (${_selected.length})',
-                                  onTap: _selected.isEmpty
-                                      ? null
-                                      : () {
-                                          AppScope.read(context)
-                                              .copyToClipboard(
-                                                _selected.toList(),
-                                                cut: true,
-                                              );
-                                          setState(() {
-                                            _selected.clear();
-                                            _selecting = false;
-                                          });
-                                          showToast(
-                                            context,
-                                            'Cut to clipboard',
-                                          );
-                                        },
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: AppButton(
-                                  label: 'Copy (${_selected.length})',
-                                  onTap: _selected.isEmpty
-                                      ? null
-                                      : () {
-                                          AppScope.read(context)
-                                              .copyToClipboard(
-                                                _selected.toList(),
-                                                cut: false,
-                                              );
-                                          setState(() {
-                                            _selected.clear();
-                                            _selecting = false;
-                                          });
-                                          showToast(
-                                            context,
-                                            'Copied to clipboard',
-                                          );
-                                        },
-                                ),
-                              ),
-                            ] else ...[
-                              Expanded(
-                                child: AppButton(
-                                  label:
-                                      'Paste${AppScope.of(context).clip == null ? '' : ' (${AppScope.of(context).clip!.paths.length})'}',
-                                  kind: AppButtonKind.secondary,
-                                  onTap: AppScope.of(context).clip == null
-                                      ? null
-                                      : _paste,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: AppButton(
-                                  label: 'Done',
-                                  onTap: () => Navigator.pop(context),
-                                ),
-                              ),
-                            ],
-                          ],
+                      ? Builder(
+                          builder: (context) {
+                            final app = AppScope.of(context);
+                            final clip = app.clip;
+                            void clipSelection({required bool cut}) {
+                              app.copyToClipboard(_selected.toList(), cut: cut);
+                              setState(() {
+                                _selected.clear();
+                                _selecting = false;
+                              });
+                              showToast(
+                                context,
+                                cut
+                                    ? 'Cut to clipboard'
+                                    : 'Copied to clipboard',
+                              );
+                            }
+
+                            return Row(
+                              children: [
+                                if (_selected.isNotEmpty) ...[
+                                  Expanded(
+                                    child: AppButton(
+                                      label: 'Cancel (${_selected.length})',
+                                      kind: AppButtonKind.secondary,
+                                      onTap: () => setState(() {
+                                        _selected.clear();
+                                        _selecting = false;
+                                      }),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: AppButton(
+                                      label: 'Open',
+                                      onTap: _openSelection,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: AppButton(
+                                      label: 'Cut',
+                                      onTap: () => clipSelection(cut: true),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: AppButton(
+                                      label: 'Copy',
+                                      onTap: () => clipSelection(cut: false),
+                                    ),
+                                  ),
+                                ] else ...[
+                                  if (clip != null) ...[
+                                    Expanded(
+                                      child: AppButton(
+                                        label: 'Paste (${clip.paths.length})',
+                                        kind: AppButtonKind.secondary,
+                                        onTap: _paste,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                  ],
+                                  Expanded(
+                                    child: AppButton(
+                                      label: 'Cancel',
+                                      kind: AppButtonKind.secondary,
+                                      onTap: () => Navigator.pop(context),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: AppButton(
+                                      label: 'Open',
+                                      onTap: _openCurrentFolder,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            );
+                          },
                         )
                       : Row(
                           children: [
@@ -1080,6 +1134,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
   // ------------------------------------------------------------- folder list
   Widget _browseBody(BuildContext context, double g) {
     final c = context.c;
+    final app = AppScope.of(context);
     if (_needPermission) return _permissionView(context, g);
     if (_loading) {
       return Center(
@@ -1171,9 +1226,12 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: AppText.fileName.copyWith(
                           fontSize: 18.5,
-                          // files are dimmed context while picking a folder
+                          // files are dimmed context while picking a folder;
+                          // cut entries stay dimmed until pasted (the cut
+                          // state is otherwise invisible)
                           color:
-                              (_pickFolder && !e.isDir) ||
+                              app.isCut(e.path) ||
+                                  (_pickFolder && !e.isDir) ||
                                   (e.isSymlink && !e.isDir)
                               ? c.muted
                               : c.ink,

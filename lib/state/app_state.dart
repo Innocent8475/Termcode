@@ -47,6 +47,12 @@ class EditorTab {
   final CodeLineEditingController controller;
   String savedText;
   bool dirty = false;
+
+  /// A preview tab (VSCode-style): opened to look at, it makes room for the
+  /// next opened file until it is edited — one untouched tab in the strip
+  /// instead of a pile of them. Editing it (or "Keep open") pins it.
+  bool preview = false;
+
   CodeFindController? find;
   Timer? autosave;
   Timer? _dirtyTimer;
@@ -276,7 +282,7 @@ class AppState extends ChangeNotifier {
         kind: SourceKind.ubuntu,
         label: 'Ubuntu',
         subtitle: ubuntu.ready
-            ? 'Terminal home · only this app can see it'
+            ? 'The whole system (/) · only this app can see it'
             : 'Not installed — open the terminal to set it up',
       ),
     ] else
@@ -302,10 +308,11 @@ class AppState extends ChangeNotifier {
       case SourceKind.internal:
         return _local ??= LocalFileService();
       case SourceKind.ubuntu:
-        // Browses the container's /root directly — same files the terminal
-        // sees. Needs no storage permission: the files belong to the app.
+        // Browses the whole container from its / — every folder the
+        // terminal can reach (bin, etc, home, …), not just the home folder.
+        // Needs no storage permission: the files belong to the app.
         return _ubuntuFs ??= LocalFileService(
-          rootPath: ubuntu.home,
+          rootPath: ubuntu.systemRoot,
           id: 'ubuntu',
           label: 'Ubuntu',
         );
@@ -523,16 +530,30 @@ class AppState extends ChangeNotifier {
     return rel.isEmpty ? projectName : '$projectName/$rel';
   }
 
-  Future<EditorTab> openFile(String path, {int? line, int? col}) async {
+  /// Opens [path] as a tab. By default it opens as a *preview*: an
+  /// untouched preview tab is replaced by the next opened file, so tabs the
+  /// user only looked at never pile up. Editing (or re-opening, or "Keep
+  /// open") pins the tab. [preview] = false opens a permanent tab (session
+  /// restore).
+  Future<EditorTab> openFile(
+    String path, {
+    int? line,
+    int? col,
+    bool preview = true,
+  }) async {
     var i = tabs.indexWhere((t) => t.path == path);
     if (i == -1) {
       final f = fs!;
       final viewer = mediaViewerFor(path);
+      // the untouched preview in front makes room for this file
+      final a = active;
+      final replace =
+          preview && a != null && a.preview && !a.dirty && a.path != path;
       if (viewer != null) {
         // images/videos open in a viewer tab in the editor area, no size cap
-        final tab = EditorTab.media(path, viewer);
-        tabs.add(tab);
-        i = tabs.length - 1;
+        final tab = EditorTab.media(path, viewer)..preview = preview;
+        _insertTab(tab, replace);
+        i = tabs.indexOf(tab);
       } else {
         final st = await f.stat(path);
         if ((st?.size ?? 0) > 2 * 1024 * 1024) {
@@ -549,15 +570,18 @@ class AppState extends ChangeNotifier {
             CodeLineOptions(indentSize: settings.i('tabSize')),
           ),
           text,
-        );
+        )..preview = preview;
         // The dirty baseline is what the editor actually shows: re_editor
         // normalises line endings while parsing, so a raw-file baseline
         // made freshly opened files look "edited" right away.
         tab.savedText = tab.controller.text;
         tab.controller.addListener(() => _onEdited(tab));
-        tabs.add(tab);
-        i = tabs.length - 1;
+        _insertTab(tab, replace);
+        i = tabs.indexOf(tab);
       }
+    } else {
+      // re-opening an open file is deliberate: the tab stays
+      tabs[i].preview = false;
     }
     activeIndex = i;
     showTermTab = false; // opening a file shows the file, not the terminal
@@ -578,12 +602,24 @@ class AppState extends ChangeNotifier {
     return tab;
   }
 
+  /// Adds [tab] to the strip — replacing an untouched preview in front of
+  /// it (VSCode's preview-tab behaviour) instead of growing the strip.
+  void _insertTab(EditorTab tab, bool replaceActive) {
+    if (replaceActive && activeIndex >= 0 && activeIndex < tabs.length) {
+      tabs.removeAt(activeIndex).dispose();
+      tabs.insert(activeIndex, tab);
+    } else {
+      tabs.add(tab);
+    }
+  }
+
   void _onEdited(EditorTab tab) {
     tab._dirtyTimer?.cancel();
     tab._dirtyTimer = Timer(const Duration(milliseconds: 150), () {
       if (!tabs.contains(tab)) return;
       if (settings.b('previewLive')) _preview?.bump();
       final d = tab.controller.text != tab.savedText;
+      if (d) tab.preview = false; // typed in: it stays, like a real tab
       if (d != tab.dirty) {
         tab.dirty = d;
         notifyListeners();
@@ -598,8 +634,20 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Pins a preview tab ("Keep open"): it stops making room for the next
+  /// opened file.
+  void pinTab(EditorTab tab) {
+    if (!tab.preview) return;
+    tab.preview = false;
+    _saveSession();
+    notifyListeners();
+  }
+
   void setActive(int i) {
-    if (i == activeIndex || i < 0 || i >= tabs.length) return;
+    if (i < 0 || i >= tabs.length) return;
+    // tapping the already-active file tab while the terminal is on screen
+    // switches back to the file — the early return would trap the view
+    if (i == activeIndex && !showTermTab) return;
     activeIndex = i;
     showTermTab = false; // tapping a file tab leaves the terminal view
     _saveSession();
@@ -750,6 +798,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// True while [path] sits on the clipboard from a cut — lists dim it so
+  /// the state stays visible after the sheet closed.
+  bool isCut(String path) => clip?.cut == true && clip!.paths.contains(path);
+
   Future<int> paste(String dir) => _pasteInto(fs!, dir);
 
   /// Pastes the clipboard into an arbitrary service — the file manager uses
@@ -765,6 +817,12 @@ class AppState extends ChangeNotifier {
     for (final p in c.paths) {
       if (c.cut && isInside(dir, p)) {
         throw FsException('Cannot move a folder into itself.');
+      }
+      // a cut into the folder the items already live in is a no-op, not a
+      // rename to "name copy"
+      if (c.cut && identical(c.service, to) && dirName(p) == dir) {
+        n++;
+        continue;
       }
       final name = await _uniqueNameIn(to, dir, baseName(p));
       final dest = joinPath(dir, name);
@@ -958,6 +1016,7 @@ class AppState extends ChangeNotifier {
     bool showWelcome = true,
   }) async {
     if (!ubuntu.ready) return null;
+    await ubuntu.ensureUserSetup();
     await ubuntu.ensureAndroidGroups();
     ubuntu.ensureStorageLinks();
     final t = TermSession(
@@ -1122,7 +1181,8 @@ class AppState extends ChangeNotifier {
       jsonEncode({
         's': fs!.id,
         'r': root,
-        't': tabs.map((t) => t.path).toList(),
+        // only tabs that earned their place: previews were never touched
+        't': tabs.where((t) => !t.preview).map((t) => t.path).toList(),
         'a': activeIndex,
       }),
     );
@@ -1142,7 +1202,7 @@ class AppState extends ChangeNotifier {
             final paths = (j['t'] as List).cast<String>();
             for (final p in paths) {
               try {
-                await openFile(p);
+                await openFile(p, preview: false); // restored = permanent
               } catch (_) {}
             }
             final a = (j['a'] as num?)?.toInt() ?? -1;

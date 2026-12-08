@@ -18,6 +18,7 @@ import '../widgets/pressable.dart';
 import '../widgets/sheets.dart';
 import '../widgets/toast.dart';
 import 'file_actions.dart';
+import 'find_panel.dart';
 import 'git_panel.dart';
 import 'preview_screen.dart';
 import 'settings/connections_page.dart';
@@ -52,11 +53,27 @@ Future<void> goToLineFlow(BuildContext context) async {
   tab.controller.makeCursorCenterIfInvisible();
 }
 
-void findFlow(BuildContext context, {bool replace = false}) {
+/// Find & replace: opens the popup dialog over the editor. The matches are
+/// highlighted behind it (re_editor's CodeFindController); closing the popup
+/// clears them again. The find field is prefilled with the selection, like
+/// a desktop editor.
+Future<void> findFlow(BuildContext context, {bool replace = false}) async {
   final tab = AppScope.read(context).active;
   final f = tab?.find;
   if (f == null) return;
+  final sel = tab!.controller.selectedText;
+  if (sel.length <= 200 && sel.trim().isNotEmpty) {
+    f.findInputController.text = sel;
+    f.findInputController.selection = TextSelection.collapsed(
+      offset: sel.length,
+    );
+  }
   replace ? f.replaceMode() : f.findMode();
+  await showAppDialog<void>(
+    context,
+    builder: (_) => FindReplaceDialog(find: f),
+  );
+  f.close();
 }
 
 void formatFlow(BuildContext context) {
@@ -178,9 +195,15 @@ List<_Cmd> _commands(BuildContext context, AppState s) {
     ],
     _Cmd(
       IconsaxPlusBroken.element,
-      'New terminal session',
+      'Terminal',
       () => openTerminalFlow(context),
-      hint: 'a fresh Ubuntu bash tab',
+      hint: 'show the terminal tab',
+    ),
+    _Cmd(
+      IconsaxPlusBroken.add,
+      'New terminal session',
+      () => openTerminalFlow(context, newSession: true),
+      hint: 'another Ubuntu bash tab',
     ),
     _Cmd(
       IconsaxPlusBroken.code_circle,

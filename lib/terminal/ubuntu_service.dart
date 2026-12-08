@@ -37,12 +37,24 @@ class UbuntuService extends ChangeNotifier {
   String get _root => '${AppPaths.root}/ubuntu';
   String get rootfs => '$_root/rootfs';
 
-  /// The container's home (/root). Shown in the file browser under
-  /// "Open from → Ubuntu" — app-private, so only TermCode can browse it.
-  String get home => '$rootfs/root';
+  /// The login user inside the container: a normal account, not root — the
+  /// shell starts in its home under /home and `sudo` is the way to root,
+  /// exactly like a desktop. ("Why was it root before?" — PRoot cannot run
+  /// setuid binaries, so a normal user could never elevate; the sudo shim
+  /// below is what finally makes the normal-user layout work.)
+  static const user = 'user';
+
+  /// The user's home in the container (/home/user). Also the default folder
+  /// of a terminal session and its HOST working directory.
+  String get home => '$rootfs/home/$user';
+
+  /// The whole container filesystem — the file manager browses it from its
+  /// `/`, like any Linux file browser, not just the home folder.
+  String get systemRoot => rootfs;
 
   String get tools => '$_root/tools';
   String get marker => '$_root/.ready';
+  String get _userMarker => '$_root/.user-setup';
 
   /// Remote rootfs (per abi). Users can override via prefs 'ubuntuMirror'.
   String get _rootfsUrl =>
@@ -511,26 +523,184 @@ class UbuntuService extends ChangeNotifier {
       );
     } catch (_) {}
 
-    // a friendly prompt + handy aliases
-    const bashrc = r'''
+    // login user, homes and the sudo shim
+    await _setupUser();
+    ensureStorageLinks();
+  }
+
+  // ------------------------------------------------------- the login user
+
+  /// The prompt + aliases every interactive shell gets. The user's prompt
+  /// is green (`user@ubuntu:~$`), root's is red — a desktop convention that
+  /// makes `sudo -i` instantly readable.
+  static const userBashrc = r'''
 # TermCode Ubuntu prompt
 case "$-" in *i*)
   PS1='\[\e[1;32m\]\u@ubuntu\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
   alias ll='ls -alF'
   alias la='ls -A'
   alias l='ls -CF'
-  alias update='apt update && apt upgrade -y'
+  alias update='sudo apt update && sudo apt upgrade -y'
   export PATH="$HOME/bin:$PATH"
 ;; esac
 ''';
+
+  static const rootBashrc = r'''
+# root shell (sudo -i): red prompt, like a desktop warns
+case "$-" in *i*)
+  PS1='\[\e[1;31m\]\u@ubuntu\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\# '
+  alias ll='ls -alF'
+;; esac
+''';
+
+  static const _profile =
+      r'''[ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
+''';
+
+  /// PRoot runs every process with the app's real uid — there is no
+  /// privilege separation and setuid binaries cannot elevate, so the real
+  /// sudo package could never work as a normal user. This shim re-runs the
+  /// command through the bundled proot with a fake root id (the same
+  /// mechanism the login shell uses to appear as `user`), which is exactly
+  /// what apt and dpkg check for. `sudo apt install …` then behaves like on
+  /// a desktop. /opt/termcode is the hostlibs dir bound into the container.
+  static const sudoShim = r'''#!/bin/sh
+# TermCode's sudo — see the note above. No password: the container itself
+# already runs with the app's (only) privileges.
+PR=/opt/termcode/proot
+[ -x "$PR" ] || exec "$@"    # binds missing: run as-is, best effort
+export PROOT_LOADER=/opt/termcode/loader.so
+[ -e /opt/termcode/loader32.so ] && export PROOT_LOADER_32=/opt/termcode/loader32.so
+export PROOT_NO_SECCOMP=1
+export PROOT_TMP_DIR=/tmp
+export LD_LIBRARY_PATH=/opt/termcode
+BINDS="-b /dev -b /proc -b /sys -b /system -b /storage/emulated/0:/storage/emulated/0"
+if [ "$1" = "-i" ] || [ "$1" = "-s" ] || [ "$1" = "su" ]; then
+  # `sudo -i` / `sudo su`: an interactive root shell in /root
+  exec "$PR" --kill-on-exit --link2symlink -0 -r / -w /root $BINDS \
+    /usr/bin/env -i HOME=/root TERM="$TERM" LANG=C.UTF-8 \
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    /bin/bash --login
+fi
+exec "$PR" --kill-on-exit --link2symlink -0 -r / -w "$PWD" $BINDS \
+  /usr/bin/env -i HOME=/root TERM="$TERM" LANG=C.UTF-8 \
+  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@"
+''';
+
+  /// Creates the login user, its home and the sudo shim. Idempotent — also
+  /// upgrades older containers that lived as root in /root: everything in
+  /// the old home moves to /home/user so no file is lost.
+  Future<void> _setupUser() async {
+    var uid = 1000;
     try {
-      Directory('$rootfs/root/bin').createSync(recursive: true);
-      File('$rootfs/root/.bashrc').writeAsStringSync(bashrc);
-      File('$rootfs/root/.profile').writeAsStringSync(
-        '[ -n "\$BASH_VERSION" ] && [ -f \$HOME/.bashrc ] && . \$HOME/.bashrc\n',
-      );
+      final passwd = File('$rootfs/etc/passwd');
+      final group = File('$rootfs/etc/group');
+      var p = _readIfExists(passwd);
+      var g = _readIfExists(group);
+      final m = RegExp('^$user:[^:]*:(\\d+):', multiLine: true).firstMatch(p);
+      if (m == null) {
+        if (p.isNotEmpty && !p.endsWith('\n')) p += '\n';
+        if (g.isNotEmpty && !g.endsWith('\n')) g += '\n';
+        p += '$user:x:1000:1000::/home/$user:/bin/bash\n';
+        g += '$user:x:1000:\n';
+      } else {
+        uid = int.tryParse(m.group(1)!) ?? 1000;
+      }
+      _writeTextFile(passwd.path, p);
+      _writeTextFile(group.path, g);
     } catch (_) {}
+    _uid = uid;
+
+    try {
+      // the user's home: /root's contents move in (upgrades), then the
+      // shell files are (re)written fresh
+      final newHome = Directory('$rootfs/home/$user')
+        ..createSync(recursive: true);
+      final oldHome = Directory('$rootfs/root');
+      if (oldHome.existsSync()) {
+        for (final e in oldHome.listSync(followLinks: false)) {
+          final dest = '${newHome.path}/${e.path.split('/').last}';
+          if (FileSystemEntity.typeSync(dest, followLinks: false) ==
+              FileSystemEntityType.notFound) {
+            try {
+              e.renameSync(dest);
+            } catch (_) {}
+          }
+        }
+      }
+      Directory('$rootfs/home/$user/bin').createSync(recursive: true);
+      _writeTextFile('$rootfs/home/$user/.bashrc', userBashrc);
+      _writeTextFile('$rootfs/home/$user/.profile', _profile);
+      _writeTextFile('$rootfs/root/.bashrc', rootBashrc);
+      _writeTextFile('$rootfs/root/.profile', _profile);
+      _writeTextFile('$rootfs/usr/local/bin/sudo', sudoShim);
+      _chmodExecutable('$rootfs/usr/local/bin/sudo');
+    } catch (_) {}
+
+    try {
+      File(_userMarker).writeAsStringSync('1');
+    } catch (_) {}
+  }
+
+  /// Upgrades a container installed before the multi-user layout: the user,
+  /// the moved home and the sudo shim appear on the next session.
+  Future<void> ensureUserSetup() async {
+    if (!ready || File(_userMarker).existsSync()) return;
+    await _setupUser();
     ensureStorageLinks();
+  }
+
+  /// The uid proot should fake for the login shell.
+  int? _uid;
+  int? _uidFromPasswd() =>
+      uidFromPasswd(_readIfExists(File('$rootfs/etc/passwd')), user);
+
+  /// uid of [name] inside a /etc/passwd text, or null when absent.
+  static int? uidFromPasswd(String passwd, String name) {
+    try {
+      final m = RegExp(
+        '^$name:[^:]*:(\\d+):',
+        multiLine: true,
+      ).firstMatch(passwd);
+      return int.tryParse(m?.group(1) ?? '');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _readIfExists(File f) {
+    try {
+      return f.existsSync() ? f.readAsStringSync() : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// Writes only when the content differs — the sudo shim and bashrcs are
+  /// rewritten on every setup, but must not lose their mtime when unchanged.
+  void _writeTextFile(String path, String content) {
+    try {
+      final f = File(path);
+      if (f.existsSync() && f.readAsStringSync() == content) return;
+      f.parent.createSync(recursive: true);
+      f.writeAsStringSync(content);
+    } catch (_) {}
+  }
+
+  /// Best-effort chmod through the shell — Dart has no chmod, and the sudo
+  /// shim (and the proot copy it execs) must be executable.
+  void _chmodExecutable(String path) {
+    for (final shell in const ['/system/bin/sh', '/bin/sh']) {
+      try {
+        final r = Process.runSync(shell, [
+          '-c',
+          'chmod 755 "\$1"',
+          'chmod',
+          path,
+        ]);
+        if (r.exitCode == 0) return;
+      } catch (_) {}
+    }
   }
 
   /// Termux-style storage links inside the container — real symlinks in the
@@ -538,14 +708,24 @@ case "$-" in *i*)
   /// browser AND git / node / anything installed with apt resolves them:
   ///   /sdcard                 -> /storage/emulated/0   (Termux's path)
   ///   /storage/self/primary   -> /storage/emulated/0   (Android's canonical)
+  ///   /shared                 -> /storage/emulated/0   (TermCode's shortcut)
   ///   ~/storage/shared|downloads|dcim|pictures|music|movies
-  /// One shared-storage entry point is enough: ~/storage. Older installs
-  /// also had /shared and ~/shared — removed here on upgrade.
+  /// ~/storage stays the normal shared-storage entry point in the home; the
+  /// duplicate ~/shared is useless and removed on upgrade. Created in the
+  /// login user's home and root's (for `sudo -i`).
   /// Because the app itself lives on the same filesystem, the links even
   /// resolve on the host side — browsing the Ubuntu home in the file manager
   /// shows the real phone folders through them.
   void ensureStorageLinks() {
     if (!ready) return;
+    createStorageLinks(rootfs, 'home/$user');
+    createStorageLinks(rootfs, 'root');
+  }
+
+  /// Creates/repairs the link layout inside [rootfs] for the home at [home]
+  /// (e.g. 'home/user'). Standalone (and unit-tested) so the exact set of
+  /// links is pinned down.
+  static void createStorageLinks(String rootfs, String home) {
     void link(String path, String target) {
       try {
         final l = Link(path);
@@ -560,26 +740,25 @@ case "$-" in *i*)
       } catch (_) {}
     }
 
-    // /shared and ~/shared from older layouts: gone, ~/storage is the one
-    for (final old in ['$rootfs/shared', '$rootfs/root/shared']) {
-      try {
-        final l = Link(old);
-        if (FileSystemEntity.typeSync(old, followLinks: false) ==
-            FileSystemEntityType.link) {
-          l.deleteSync();
-        }
-      } catch (_) {}
-    }
+    // ~/shared duplicates ~/storage/shared one level up: useless, remove it
+    try {
+      final old = '$rootfs/$home/shared';
+      if (FileSystemEntity.typeSync(old, followLinks: false) ==
+          FileSystemEntityType.link) {
+        Link(old).deleteSync();
+      }
+    } catch (_) {}
 
     link('$rootfs/sdcard', '/storage/emulated/0');
+    link('$rootfs/shared', '/storage/emulated/0');
     try {
       Directory('$rootfs/storage/self').createSync(recursive: true);
       link('$rootfs/storage/self/primary', '/storage/emulated/0');
     } catch (_) {}
     try {
-      Directory('$rootfs/root/storage').createSync(recursive: true);
+      Directory('$rootfs/$home/storage').createSync(recursive: true);
     } catch (_) {}
-    link('$rootfs/root/storage/shared', '/storage/emulated/0');
+    link('$rootfs/$home/storage/shared', '/storage/emulated/0');
     for (final d in const [
       'downloads',
       'dcim',
@@ -592,7 +771,7 @@ case "$-" in *i*)
         'dcim' => 'DCIM',
         _ => d[0].toUpperCase() + d.substring(1),
       };
-      link('$rootfs/root/storage/$d', '/storage/emulated/0/$dir');
+      link('$rootfs/$home/storage/$d', '/storage/emulated/0/$dir');
     }
   }
 
@@ -610,14 +789,26 @@ case "$-" in *i*)
     final native = _nativeDir;
     if (native == null) return;
     try {
-      final src = File('$native/libtalloc.so');
-      final dstDir = Directory('$_root/hostlibs');
-      dstDir.createSync(recursive: true);
-      final dst = File('${dstDir.path}/libtalloc.so.2');
-      if (!dst.existsSync() ||
-          dst.lengthSync() != (src.existsSync() ? src.lengthSync() : -1)) {
-        src.copySync(dst.path);
+      final dstDir = Directory('$_root/hostlibs')..createSync(recursive: true);
+      // libtalloc under its real SONAME, plus proot and the loaders under
+      // the names the `sudo` shim uses inside the container — the whole dir
+      // is bound at /opt/termcode.
+      const copies = {
+        'libtalloc.so': 'libtalloc.so.2',
+        'libproot.so': 'proot',
+        'libproot_loader.so': 'loader.so',
+        'libproot_loader32.so': 'loader32.so',
+      };
+      for (final e in copies.entries) {
+        final src = File('$native/${e.key}');
+        if (!src.existsSync()) continue;
+        final dst = File('${dstDir.path}/${e.value}');
+        if (!dst.existsSync() || dst.lengthSync() != src.lengthSync()) {
+          src.copySync(dst.path);
+        }
       }
+      // the shim exec()s this copy — it must be executable
+      _chmodExecutable('${dstDir.path}/proot');
     } catch (_) {}
   }
 
@@ -637,10 +828,15 @@ case "$-" in *i*)
       '/system',
       '-b',
       '/storage/emulated/0:/storage/emulated/0',
+      // what the `sudo` shim re-launches proot with
+      '-b',
+      '$_root/hostlibs:/opt/termcode',
     ];
     // start in the opened folder: shared storage keeps its own path, a
-    // folder inside the rootfs maps to its path within the container
-    var workDir = '/root';
+    // folder inside the rootfs maps to its path within the container; with
+    // nothing opened the shell starts in the user's home
+    final userHome = '/home/$user';
+    var workDir = userHome;
     if (cwd != null) {
       if (cwd.startsWith('/storage/emulated/0')) {
         workDir = cwd;
@@ -649,6 +845,7 @@ case "$-" in *i*)
         workDir = sub.isEmpty ? '/' : sub;
       }
     }
+    final uid = _uid ??= _uidFromPasswd() ?? 1000;
     return [
       _prootBin,
       '--kill-on-exit',
@@ -660,12 +857,15 @@ case "$-" in *i*)
       // and coreutils see through completely.
       '--link2symlink',
       '-r', rootfs,
-      '-0',
+      // a normal account, like a desktop: the shell is the login user and
+      // `sudo` is the way to root. (-0 would fake root for everything,
+      // which is why the terminal was root before.)
+      '-i', '$uid:$uid',
       '-w', workDir,
       ...binds,
       '/usr/bin/env',
       '-i',
-      'HOME=/root',
+      'HOME=$userHome',
       'TERM=xterm-256color',
       'COLORTERM=truecolor',
       'LANG=C.UTF-8',
@@ -773,8 +973,8 @@ case "$-" in *i*)
   String get welcome {
     const b = '\x1b[1;32m', d = '\x1b[1;34m', r = '\x1b[0m', m = '\x1b[2m';
     return '${b}Welcome to Ubuntu Linux in TermCode!$r\r\n'
-        '${m}Ubuntu $_ubuntuVersion LTS on PRoot, no root needed. Some kernel features '
-        'are not available.$r\r\n'
+        '${m}Ubuntu $_ubuntuVersion LTS on PRoot. You are "$user" — use '
+        'sudo for system things.$r\r\n'
         '\r\n'
         'Your phone storage: $d~/storage$r (Termux-style), also $d/sdcard$r\r\n'
         'and $d/storage/emulated/0$r. The editor and this terminal use the\r\n'
@@ -782,12 +982,12 @@ case "$-" in *i*)
         '\r\n'
         'Get started:\r\n'
         '\r\n'
-        ' $m-$r First run:  ${d}apt update$r\r\n'
-        ' $m-$r Tools:      ${d}apt install git nano curl$r\r\n'
-        ' $m-$r Languages:  ${d}apt install python3 nodejs npm build-essential$r\r\n'
+        ' $m-$r First run:  ${d}sudo apt update$r\r\n'
+        ' $m-$r Tools:      ${d}sudo apt install git nano curl$r\r\n'
+        ' $m-$r Languages:  ${d}sudo apt install python3 nodejs npm build-essential$r\r\n'
         ' $m-$r Search:     ${d}apt search <query>$r\r\n'
-        ' $m-$r Remove:     ${d}apt remove <package>$r\r\n'
-        ' $m-$r Upgrade:    ${d}apt update && apt upgrade$r\r\n'
+        ' $m-$r Remove:     ${d}sudo apt remove <package>$r\r\n'
+        ' $m-$r Root shell: ${d}sudo -i$r\r\n'
         ' $m-$r Your files: ${d}cd ~/storage/downloads$r\r\n'
         '\r\n';
   }
