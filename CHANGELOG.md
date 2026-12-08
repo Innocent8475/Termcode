@@ -1,10 +1,57 @@
 # TermCode — Changelog
 
-Everything done on top of the v6 project, newest first: **v11** (normal
+Everything done on top of the v6 project, newest first: **v11.1** (sudo,
+groups, SFTP, terminal close, themes & fonts), **v11** (normal
 user, file manager from /, tab & find popups), **v10** (terminal as the
 only placement, ⋮ menu), **v9** (open-source release build), **v8.1**
 (file manager, terminal as a tab, eruda console), **v8** (review pass),
 **v7.1** (fixes & features), **v7.0** (Ubuntu terminal container).
+
+---
+
+## v11.1 — sudo, groups, SFTP, close & looks (0.7.1)
+
+### The sudo fix
+- **`sudo apt …` printed "exec: /opt/termcode/proot: not found".** Two
+  kinds of paths meet in the shim: the exec'd proot path is translated
+  by the outer proot (guest paths are right), but **env vars are never
+  translated** — the inner proot is a host process whose linker reads
+  `PROOT_LOADER` / `LD_LIBRARY_PATH` / `PROOT_TMP_DIR` against the HOST
+  filesystem. The shim now carries the real host paths, and the setup
+  marker is versioned so existing installs get the fixed shim without a
+  reinstall. `sudo -i` and `sudo su` open the root shell as before.
+
+### The groups fix
+- **`groups: cannot find name for group ID 3003/9997/…`** on every
+  login. The gid enumeration now reads `/proc/self/status` (a plain
+  file — the shell-based `id -G` failed on some devices, and the old
+  one-shot latch then suppressed every retry), the well-known Android
+  gids are always merged in, and the sync only counts as done when the
+  group file really carries every gid.
+
+### SFTP: no more permission denied where others connect
+- **Keyboard-interactive auth.** dartssh2 only tries it when a handler
+  is set, and many servers (Termux's sshd with PAM among them) accept
+  *only* keyboard-interactive — clients that speak it connect, we died
+  with "permission denied". The hidden prompts are now answered with
+  the saved password, exactly what ssh does.
+- **A start-folder that refuses to list** (`/` on some servers) falls
+  back to the user's home, like every desktop client.
+- **Clearer failures:** no credentials saved says so; a rejected login
+  names the account instead of a raw library message.
+
+### Terminal close
+- **Closing the last session no longer spawns a new one.** The
+  auto-spawn only runs while the terminal view is actually on screen —
+  the close notification used to land first and resurrect a shell every
+  time.
+
+### Looks
+- **7 new themes:** Dracula, Nord, Tokyo Night, One Dark, Gruvbox
+  Dark, Solarized Light and Catppuccin Mocha (12 total).
+- **5 new code fonts:** DM Mono (with Medium), Cousine (with Bold),
+  Share Tech Mono, VT323 and Cutive Mono (14 total, all SIL OFL via
+  the Google Fonts repo).
 
 ---
 

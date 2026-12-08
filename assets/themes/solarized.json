@@ -1,0 +1,36 @@
+{
+  "id": "solarized",
+  "name": "Solarized Light",
+  "brightness": "light",
+  "colors": {
+    "scrim": "#66000000",
+    "shadow": "#0A000000",
+    "lineHighlight": "#0A000000",
+    "bg": "#FDF6E3",
+    "surface": "#FAF2DC",
+    "neutral": "#EAE3CF",
+    "neutralActive": "#E0D8C0",
+    "chip": "#EAE3CF",
+    "chipActive": "#DDD4B8",
+    "ink": "#073642",
+    "muted": "#657B83",
+    "hint": "#93A1A1",
+    "icon": "#586E75",
+    "disabled": "#C8C2AE",
+    "border": "#DCD5C0",
+    "divider": "#E4DECB",
+    "danger": "#DC322F",
+    "btnBg": "#002B36",
+    "btnFg": "#FDF6E3",
+    "handle": "#268BD2"
+  },
+  "syntax": {
+    "keyword": "#859900",
+    "type": "#268BD2",
+    "string": "#2AA198",
+    "number": "#D33682",
+    "comment": "#93A1A1",
+    "meta": "#B58900",
+    "literal": "#CB4B16"
+  }
+}

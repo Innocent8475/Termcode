@@ -1,0 +1,36 @@
+{
+  "id": "one-dark",
+  "name": "One Dark",
+  "brightness": "dark",
+  "colors": {
+    "scrim": "#B3000000",
+    "shadow": "#40000000",
+    "lineHighlight": "#10FFFFFF",
+    "bg": "#282C34",
+    "surface": "#21252B",
+    "neutral": "#2C313A",
+    "neutralActive": "#3A3F4B",
+    "chip": "#31353F",
+    "chipActive": "#3E4451",
+    "ink": "#ABB2BF",
+    "muted": "#7F8694",
+    "hint": "#5C6370",
+    "icon": "#9DA5B4",
+    "disabled": "#3E4451",
+    "border": "#3E4451",
+    "divider": "#21252B",
+    "danger": "#E06C75",
+    "btnBg": "#D7DAE0",
+    "btnFg": "#282C34",
+    "handle": "#61AFEF"
+  },
+  "syntax": {
+    "keyword": "#C678DD",
+    "type": "#56B6C2",
+    "string": "#98C379",
+    "number": "#D19A66",
+    "comment": "#5C6370",
+    "meta": "#E5C07B",
+    "literal": "#E06C75"
+  }
+}

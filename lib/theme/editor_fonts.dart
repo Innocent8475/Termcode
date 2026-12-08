@@ -16,6 +16,11 @@ const editorFonts = <EditorFont>[
   EditorFont('RobotoMono', 'Roboto Mono', 'Neutral, compact'),
   EditorFont('UbuntuMono', 'Ubuntu Mono', 'Narrow, terminal feel'),
   EditorFont('SpaceMono', 'Space Mono', 'Quirky, geometric'),
+  EditorFont('DMMono', 'DM Mono', 'Low-contrast, crisp'),
+  EditorFont('Cousine', 'Cousine', 'Courier-compatible'),
+  EditorFont('ShareTechMono', 'Share Tech Mono', 'Squared, technical'),
+  EditorFont('VT323', 'VT323', 'Retro terminal, pixel'),
+  EditorFont('CutiveMono', 'Cutive Mono', 'Typewriter feel'),
 ];
 
 EditorFont editorFontById(String family) => editorFonts.firstWhere(

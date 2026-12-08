@@ -104,13 +104,27 @@ void main() {
   });
 
   test('the sudo shim re-launches proot with a fake root id', () {
-    final s = UbuntuService.sudoShim;
+    final s = UbuntuService.sudoShimScript(
+      '/data/user/0/app/files/ubuntu/hostlibs',
+      '/data/user/0/app/files/tmp',
+    );
     // it must fake root (what apt/dpkg check) via the bundled proot …
     expect(s, contains('-0'));
     expect(s, contains('/opt/termcode/proot'));
-    // … with the loader env a nested proot needs
-    expect(s, contains('PROOT_LOADER=/opt/termcode/loader.so'));
+    // … and the loader env must be HOST paths: the inner proot is a host
+    // process whose linker reads them against the host filesystem (guest
+    // paths here are exactly the v13 "proot: not found" bug)
+    expect(
+      s,
+      contains('PROOT_LOADER=/data/user/0/app/files/ubuntu/hostlibs/loader.so'),
+    );
+    expect(
+      s,
+      contains('export LD_LIBRARY_PATH=/data/user/0/app/files/ubuntu/hostlibs'),
+    );
     expect(s, contains('PROOT_NO_SECCOMP=1'));
+    expect(s, isNot(contains('LD_LIBRARY_PATH=/opt/termcode')));
+    expect(s, isNot(contains('PROOT_LOADER=/opt/termcode')));
     // and an interactive root shell for `sudo -i` / `sudo su`
     expect(s, contains(r'"$1" = "-i"'));
   });
@@ -119,5 +133,20 @@ void main() {
     expect(UbuntuService.userBashrc, contains(r'\u@ubuntu'));
     expect(UbuntuService.userBashrc, contains('sudo apt update'));
     expect(UbuntuService.rootBashrc, contains(r'\e[1;31m'));
+  });
+
+  test('mergeGroups names every gid the kernel reports', () {
+    final out = UbuntuService.mergeGroups('root:x:0:\nuser:x:1000:\n', {
+      0,
+      3003,
+      9997,
+      20576,
+    });
+    expect(out, contains('root:x:0:')); // untouched
+    expect(out, contains('aid_inet:x:3003:')); // the known names
+    expect(out, contains('aid_everybody:x:9997:'));
+    expect(out, contains('android_20576:x:20576:')); // app-specific gids
+    // idempotent: a second pass adds nothing
+    expect(UbuntuService.mergeGroups(out, {0, 3003, 9997, 20576}), out);
   });
 }

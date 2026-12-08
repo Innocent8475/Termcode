@@ -1,0 +1,36 @@
+{
+  "id": "dracula",
+  "name": "Dracula",
+  "brightness": "dark",
+  "colors": {
+    "scrim": "#B3000000",
+    "shadow": "#40000000",
+    "lineHighlight": "#10FFFFFF",
+    "bg": "#282A36",
+    "surface": "#21222C",
+    "neutral": "#343746",
+    "neutralActive": "#3E4357",
+    "chip": "#2C2F3D",
+    "chipActive": "#44475A",
+    "ink": "#F8F8F2",
+    "muted": "#949CB5",
+    "hint": "#6272A4",
+    "icon": "#A9B1C6",
+    "disabled": "#44475A",
+    "border": "#44475A",
+    "divider": "#3A3D4B",
+    "danger": "#FF5555",
+    "btnBg": "#F8F8F2",
+    "btnFg": "#282A36",
+    "handle": "#BD93F9"
+  },
+  "syntax": {
+    "keyword": "#FF79C6",
+    "type": "#8BE9FD",
+    "string": "#F1FA8C",
+    "number": "#BD93F9",
+    "comment": "#6272A4",
+    "meta": "#FFB86C",
+    "literal": "#50FA7B"
+  }
+}

@@ -563,28 +563,44 @@ case "$-" in *i*)
   /// command through the bundled proot with a fake root id (the same
   /// mechanism the login shell uses to appear as `user`), which is exactly
   /// what apt and dpkg check for. `sudo apt install …` then behaves like on
-  /// a desktop. /opt/termcode is the hostlibs dir bound into the container.
-  static const sudoShim = r'''#!/bin/sh
+  /// a desktop.
+  ///
+  /// Two kinds of paths, and mixing them up is why v13 printed
+  /// "proot: not found": the exec'd path and the -r/-w/-b arguments go
+  /// through the outer proot's translation, so they stay GUEST paths
+  /// (/opt/termcode is the hostlibs bind) — but env vars are never
+  /// translated. The inner proot runs as a HOST process whose loader reads
+  /// PROOT_LOADER / LD_LIBRARY_PATH / PROOT_TMP_DIR against the HOST
+  /// filesystem, so those must be the real host paths handed in here.
+  static String sudoShimScript(String hostLibs, String hostTmp) =>
+      '''
+#!/bin/sh
 # TermCode's sudo — see the note above. No password: the container itself
 # already runs with the app's (only) privileges.
+if [ \$# -eq 0 ]; then
+  echo "usage: sudo [-i] <command>" >&2
+  exit 64
+fi
 PR=/opt/termcode/proot
-[ -x "$PR" ] || exec "$@"    # binds missing: run as-is, best effort
-export PROOT_LOADER=/opt/termcode/loader.so
-[ -e /opt/termcode/loader32.so ] && export PROOT_LOADER_32=/opt/termcode/loader32.so
+[ -x "\$PR" ] || exec "\$@"    # binds missing: run as-is, best effort
+# HOST paths: the inner proot is a host process, its loader env must point
+# at the real hostlibs dir, not the guest bind
+export PROOT_LOADER=$hostLibs/loader.so
+[ -e "$hostLibs/loader32.so" ] && export PROOT_LOADER_32=$hostLibs/loader32.so
 export PROOT_NO_SECCOMP=1
-export PROOT_TMP_DIR=/tmp
-export LD_LIBRARY_PATH=/opt/termcode
+export PROOT_TMP_DIR=$hostTmp
+export LD_LIBRARY_PATH=$hostLibs
 BINDS="-b /dev -b /proc -b /sys -b /system -b /storage/emulated/0:/storage/emulated/0"
-if [ "$1" = "-i" ] || [ "$1" = "-s" ] || [ "$1" = "su" ]; then
+if [ "\$1" = "-i" ] || [ "\$1" = "-s" ] || [ "\$1" = "su" ]; then
   # `sudo -i` / `sudo su`: an interactive root shell in /root
-  exec "$PR" --kill-on-exit --link2symlink -0 -r / -w /root $BINDS \
-    /usr/bin/env -i HOME=/root TERM="$TERM" LANG=C.UTF-8 \
-    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+  exec "\$PR" --kill-on-exit --link2symlink -0 -r / -w /root \$BINDS \\
+    /usr/bin/env -i HOME=/root TERM="\$TERM" LANG=C.UTF-8 \\
+    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\
     /bin/bash --login
 fi
-exec "$PR" --kill-on-exit --link2symlink -0 -r / -w "$PWD" $BINDS \
-  /usr/bin/env -i HOME=/root TERM="$TERM" LANG=C.UTF-8 \
-  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "$@"
+exec "\$PR" --kill-on-exit --link2symlink -0 -r / -w "\$PWD" \$BINDS \\
+  /usr/bin/env -i HOME=/root TERM="\$TERM" LANG=C.UTF-8 \\
+  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "\$@"
 ''';
 
   /// Creates the login user, its home and the sudo shim. Idempotent — also
@@ -633,19 +649,32 @@ exec "$PR" --kill-on-exit --link2symlink -0 -r / -w "$PWD" $BINDS \
       _writeTextFile('$rootfs/home/$user/.profile', _profile);
       _writeTextFile('$rootfs/root/.bashrc', rootBashrc);
       _writeTextFile('$rootfs/root/.profile', _profile);
-      _writeTextFile('$rootfs/usr/local/bin/sudo', sudoShim);
+      _writeTextFile(
+        '$rootfs/usr/local/bin/sudo',
+        sudoShimScript('$_root/hostlibs', '${AppPaths.root}/tmp'),
+      );
       _chmodExecutable('$rootfs/usr/local/bin/sudo');
     } catch (_) {}
 
     try {
-      File(_userMarker).writeAsStringSync('1');
+      // '2': v14 rewrote the sudo shim (host paths in the loader env) —
+      // the version is what makes an older setup refresh its files
+      File(_userMarker).writeAsStringSync('2');
     } catch (_) {}
   }
 
-  /// Upgrades a container installed before the multi-user layout: the user,
-  /// the moved home and the sudo shim appear on the next session.
+  /// Upgrades a container installed before the current user layout: the
+  /// user, the moved home and the sudo shim (re)appear on the next session.
+  /// The marker carries a version — a bump re-runs the idempotent setup,
+  /// which is how fixes like the v14 sudo shim reach existing installs.
   Future<void> ensureUserSetup() async {
-    if (!ready || File(_userMarker).existsSync()) return;
+    if (!ready) return;
+    try {
+      final f = File(_userMarker);
+      if (f.existsSync() && f.readAsStringSync() == '2') return;
+    } catch (_) {
+      // unreadable: fall through and re-run the (idempotent) setup
+    }
     await _setupUser();
     ensureStorageLinks();
   }
@@ -929,44 +958,85 @@ exec "$PR" --kill-on-exit --link2symlink -0 -r / -w "$PWD" $BINDS \
   /// instance groups …) that the Ubuntu image knows nothing about.
   Future<void> ensureAndroidGroups() async {
     if (_groupsSynced || !ready) return;
-    _groupsSynced = true;
     try {
-      final gids = <int>{};
-      for (final shell in const ['/system/bin/sh', '/bin/sh']) {
-        try {
-          final r = await Process.run(shell, ['-c', 'id -G']);
-          if (r.exitCode == 0) {
-            for (final t in (r.stdout as String).trim().split(RegExp(r'\s+'))) {
-              final g = int.tryParse(t);
-              if (g != null) gids.add(g);
-            }
-            break;
-          }
-        } catch (_) {}
-      }
+      // v14: the gids come from /proc/self/status first — a plain file
+      // read. `id -G` through a shell failed on some devices (and the
+      // old one-shot latch then suppressed every retry, so the errors
+      // stayed). The shell call stays as a fallback; the well-known
+      // Android gids are always merged in so even a total enumeration
+      // failure covers the usual suspects.
+      final gids = <int>{..._gidsFromProc, ..._androidGroups.keys};
+      gids.addAll(await _gidsFromId());
       if (gids.isEmpty) return;
       final groupFile = File('$rootfs/etc/group');
-      var text = '';
-      if (groupFile.existsSync()) text = groupFile.readAsStringSync();
-      final known = <int>{};
-      for (final line in text.split('\n')) {
-        final parts = line.split(':');
-        if (parts.length >= 3) {
-          final g = int.tryParse(parts[2]);
-          if (g != null) known.add(g);
-        }
+      final text = groupFile.existsSync() ? groupFile.readAsStringSync() : '';
+      final merged = mergeGroups(text, gids);
+      if (merged != text) {
+        groupFile.writeAsStringSync(merged, flush: true);
       }
-      final buf = StringBuffer(text.endsWith('\n') || text.isEmpty ? '' : '\n');
-      for (final g in gids.where((g) => !known.contains(g))) {
-        final name = _androidGroups[g] ?? 'android_$g';
-        buf.write('$name:x:$g:\n');
-      }
-      if (buf.isNotEmpty) {
-        groupFile.writeAsStringSync(text + buf.toString(), flush: true);
-      }
+      _groupsSynced = true; // set only after the file really has them all
     } catch (_) {
-      _groupsSynced = false;
+      _groupsSynced = false; // retry on the next session
     }
+  }
+
+  /// Appends a group line for every gid that has no name in [groupText]
+  /// yet (the rest of the file stays untouched). Static so the merge is
+  /// unit-testable.
+  static String mergeGroups(String groupText, Set<int> gids) {
+    final known = <int>{};
+    for (final line in groupText.split('\n')) {
+      final parts = line.split(':');
+      if (parts.length >= 3) {
+        final g = int.tryParse(parts[2]);
+        if (g != null) known.add(g);
+      }
+    }
+    final missing = gids.where((g) => !known.contains(g)).toList()..sort();
+    if (missing.isEmpty) return groupText;
+    final buf = StringBuffer(
+      groupText.endsWith('\n') || groupText.isEmpty ? '' : '\n',
+    );
+    for (final g in missing) {
+      buf.write('${_androidGroups[g] ?? 'android_$g'}:x:$g:\n');
+    }
+    return groupText + buf.toString();
+  }
+
+  /// The app's supplementary group ids straight from the kernel: /proc is
+  /// a plain file, no shell involved — works on every device.
+  Set<int> get _gidsFromProc {
+    try {
+      final status = File('/proc/self/status').readAsStringSync();
+      final m = RegExp(r'^Groups:\s*(.*)$', multiLine: true).firstMatch(status);
+      if (m == null) return const {};
+      final out = <int>{};
+      for (final t in m.group(1)!.trim().split(RegExp(r'\s+'))) {
+        final g = int.tryParse(t);
+        if (g != null) out.add(g);
+      }
+      return out;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// Same ids via the shell — kept as a fallback for exotic /proc setups.
+  Future<Set<int>> _gidsFromId() async {
+    final gids = <int>{};
+    for (final shell in const ['/system/bin/sh', '/bin/sh']) {
+      try {
+        final r = await Process.run(shell, ['-c', 'id -G']);
+        if (r.exitCode == 0) {
+          for (final t in (r.stdout as String).trim().split(RegExp(r'\s+'))) {
+            final g = int.tryParse(t);
+            if (g != null) gids.add(g);
+          }
+          break;
+        }
+      } catch (_) {}
+    }
+    return gids;
   }
 
   /// The welcome text shown once per terminal session.

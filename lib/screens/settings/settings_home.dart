@@ -1107,7 +1107,7 @@ class AboutPage extends StatelessWidget {
             const SInfo(
               icon: IconsaxPlusBroken.info_circle,
               title: 'Version',
-              value: '0.7.0',
+              value: '0.7.1',
             ),
             SInfo(
               icon: IconsaxPlusBroken.text,

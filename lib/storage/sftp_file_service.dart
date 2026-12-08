@@ -46,6 +46,12 @@ class SshConnection {
   Future<SSHClient> connect() async {
     final existing = _client;
     if (existing != null && !existing.isClosed) return existing;
+    if (password.isEmpty && (privateKeyPem == null || privateKeyPem!.isEmpty)) {
+      throw FsException(
+        'No password or private key saved for $user@$host — open '
+        'Connections and add one.',
+      );
+    }
     final socket = await SSHSocket.connect(
       host,
       port,
@@ -63,9 +69,15 @@ class SshConnection {
       socket,
       username: user,
       identities: identities,
-      onPasswordRequest: (identities == null && password.isEmpty)
+      onPasswordRequest: password.isEmpty ? null : () => password,
+      // v14: many servers (Termux's sshd with PAM among them) only accept
+      // keyboard-interactive and reject the plain "password" method —
+      // clients that speak it (Material Files, ssh) connect, we died with
+      // "permission denied". Answer the hidden prompts with the saved
+      // password, exactly what ssh does for a password login.
+      onUserInfoRequest: password.isEmpty
           ? null
-          : () => password,
+          : (req) => answerPrompts(req.prompts, password),
       onVerifyHostKey: _verify,
       keepAliveInterval: const Duration(seconds: 15),
       handshakeTimeout: const Duration(seconds: 15),
@@ -81,6 +93,12 @@ class SshConnection {
       if (_keyMismatch) {
         throw FsException(
           'The host key of $host changed. If the server was reinstalled, open the connection and tap Forget host key.',
+        );
+      }
+      if (_clean(e).contains('authentication methods failed')) {
+        throw FsException(
+          'Login rejected for $user@$host — check the username, the '
+          'password and the key.',
         );
       }
       throw FsException('SSH login failed: ${_clean(e)}');
@@ -145,6 +163,17 @@ class SshConnection {
     if (m.startsWith('Exception: ')) m = m.substring(11);
     return m;
   }
+
+  /// Answers a keyboard-interactive request the way ssh does for a
+  /// password login: every hidden prompt gets the password, echoed ones
+  /// (usernames and the like) get an empty answer.
+  static List<String> answerPrompts(
+    List<SSHUserInfoPrompt> prompts,
+    String password,
+  ) => [
+    for (final p in prompts)
+      if (!p.echo) password else '',
+  ];
 }
 
 /// FileService over SFTP (SSH File Transfer Protocol).
@@ -209,8 +238,23 @@ class SftpFileService implements FileService {
 
   @override
   Future<List<FsEntry>> list(String path) => _run((s) async {
-    final names = await s.listdir(path);
-    final base = path.endsWith('/') ? path : '$path/';
+    List<SftpName> names;
+    var base = path.endsWith('/') ? path : '$path/';
+    try {
+      names = await s.listdir(path);
+    } on SftpStatusError catch (e) {
+      // Some servers refuse to list their root ("/") while the user's home
+      // is fine — file managers that start at home (Material Files, ssh)
+      // simply never notice. Fall back to the home directory for the root
+      // only, and only on an explicit permission denied.
+      if (path == '/' && e.code == SftpStatusCode.permissionDenied) {
+        final home = await s.absolute('.');
+        names = await s.listdir(home);
+        base = home.endsWith('/') ? home : '$home/';
+      } else {
+        rethrow;
+      }
+    }
     final out = <FsEntry>[];
     for (final n in names) {
       if (n.filename == '.' || n.filename == '..') continue;

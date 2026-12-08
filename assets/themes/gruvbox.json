@@ -1,0 +1,36 @@
+{
+  "id": "gruvbox",
+  "name": "Gruvbox Dark",
+  "brightness": "dark",
+  "colors": {
+    "scrim": "#B3000000",
+    "shadow": "#40000000",
+    "lineHighlight": "#10FFFFFF",
+    "bg": "#282828",
+    "surface": "#1D2021",
+    "neutral": "#3C3836",
+    "neutralActive": "#504945",
+    "chip": "#32302F",
+    "chipActive": "#504945",
+    "ink": "#EBDBB2",
+    "muted": "#BDAE93",
+    "hint": "#928374",
+    "icon": "#D5C4A1",
+    "disabled": "#665C54",
+    "border": "#504945",
+    "divider": "#3C3836",
+    "danger": "#FB4934",
+    "btnBg": "#EBDBB2",
+    "btnFg": "#282828",
+    "handle": "#FABD2F"
+  },
+  "syntax": {
+    "keyword": "#FB4934",
+    "type": "#83A598",
+    "string": "#B8BB26",
+    "number": "#FABD2F",
+    "comment": "#928374",
+    "meta": "#FE8019",
+    "literal": "#D3869B"
+  }
+}

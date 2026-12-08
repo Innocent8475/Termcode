@@ -1,0 +1,36 @@
+{
+  "id": "nord",
+  "name": "Nord",
+  "brightness": "dark",
+  "colors": {
+    "scrim": "#B3000000",
+    "shadow": "#40000000",
+    "lineHighlight": "#10FFFFFF",
+    "bg": "#2E3440",
+    "surface": "#272C36",
+    "neutral": "#3B4252",
+    "neutralActive": "#434C5E",
+    "chip": "#3B4252",
+    "chipActive": "#4C566A",
+    "ink": "#ECEFF4",
+    "muted": "#A5AFC2",
+    "hint": "#5F6A80",
+    "icon": "#D8DEE9",
+    "disabled": "#434C5E",
+    "border": "#434C5E",
+    "divider": "#3B4252",
+    "danger": "#BF616A",
+    "btnBg": "#ECEFF4",
+    "btnFg": "#2E3440",
+    "handle": "#88C0D0"
+  },
+  "syntax": {
+    "keyword": "#81A1C1",
+    "type": "#8FBCBB",
+    "string": "#A3BE8C",
+    "number": "#B48EAD",
+    "comment": "#6B7A92",
+    "meta": "#EBCB8B",
+    "literal": "#D08770"
+  }
+}

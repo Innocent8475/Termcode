@@ -1,0 +1,36 @@
+{
+  "id": "tokyo-night",
+  "name": "Tokyo Night",
+  "brightness": "dark",
+  "colors": {
+    "scrim": "#B3000000",
+    "shadow": "#40000000",
+    "lineHighlight": "#10FFFFFF",
+    "bg": "#1A1B26",
+    "surface": "#16161E",
+    "neutral": "#24283B",
+    "neutralActive": "#2F334D",
+    "chip": "#1F2335",
+    "chipActive": "#292E42",
+    "ink": "#C0CAF5",
+    "muted": "#8189AF",
+    "hint": "#565F89",
+    "icon": "#9AA5CE",
+    "disabled": "#3B4261",
+    "border": "#292E42",
+    "divider": "#1F2335",
+    "danger": "#F7768E",
+    "btnBg": "#C0CAF5",
+    "btnFg": "#1A1B26",
+    "handle": "#7AA2F7"
+  },
+  "syntax": {
+    "keyword": "#BB9AF7",
+    "type": "#7DCFFF",
+    "string": "#9ECE6A",
+    "number": "#FF9E64",
+    "comment": "#565F89",
+    "meta": "#E0AF68",
+    "literal": "#F7768E"
+  }
+}
