@@ -46,7 +46,7 @@ class UbuntuService extends ChangeNotifier {
 
   /// The user's home in the container (/home/user). Also the default folder
   /// of a terminal session and its HOST working directory.
-  String get home => '$rootfs/home/$user';
+  String get home => '$rootfs/root';
 
   /// The whole container filesystem — the file manager browses it from its
   /// `/`, like any Linux file browser, not just the home folder.
@@ -523,33 +523,25 @@ class UbuntuService extends ChangeNotifier {
       );
     } catch (_) {}
 
-    // login user, homes and the sudo shim
-    await _setupUser();
+    // login home (/root) and the storage links
+    await _setupRoot();
     ensureStorageLinks();
   }
 
   // ------------------------------------------------------- the login user
 
-  /// The prompt + aliases every interactive shell gets. The user's prompt
-  /// is green (`user@ubuntu:~$`), root's is red — a desktop convention that
-  /// makes `sudo -i` instantly readable.
-  static const userBashrc = r'''
-# TermCode Ubuntu prompt
-case "$-" in *i*)
-  PS1='\[\e[1;32m\]\u@ubuntu\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\$ '
-  alias ll='ls -alF'
-  alias la='ls -A'
-  alias l='ls -CF'
-  alias update='sudo apt update && sudo apt upgrade -y'
-  export PATH="$HOME/bin:$PATH"
-;; esac
-''';
-
+  /// The prompt + aliases every interactive root shell gets. The prompt is
+  /// the classic red root prompt — a desktop convention that says "handle
+  /// with care", and here it is also simply true.
   static const rootBashrc = r'''
-# root shell (sudo -i): red prompt, like a desktop warns
+# TermCode Ubuntu prompt (root)
 case "$-" in *i*)
   PS1='\[\e[1;31m\]\u@ubuntu\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\# '
   alias ll='ls -alF'
+  alias la='ls -A'
+  alias l='ls -CF'
+  alias update='apt update && apt upgrade -y'
+  export PATH="$HOME/bin:$PATH"
 ;; esac
 ''';
 
@@ -557,85 +549,20 @@ case "$-" in *i*)
       r'''[ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
 ''';
 
-  /// PRoot runs every process with the app's real uid — there is no
-  /// privilege separation and setuid binaries cannot elevate, so the real
-  /// sudo package could never work as a normal user. This shim re-runs the
-  /// command through the bundled proot with a fake root id (the same
-  /// mechanism the login shell uses to appear as `user`), which is exactly
-  /// what apt and dpkg check for. `sudo apt install …` then behaves like on
-  /// a desktop.
-  ///
-  /// Two kinds of paths, and mixing them up is why v13 printed
-  /// "proot: not found": the exec'd path and the -r/-w/-b arguments go
-  /// through the outer proot's translation, so they stay GUEST paths
-  /// (/opt/termcode is the hostlibs bind) — but env vars are never
-  /// translated. The inner proot runs as a HOST process whose loader reads
-  /// PROOT_LOADER / LD_LIBRARY_PATH / PROOT_TMP_DIR against the HOST
-  /// filesystem, so those must be the real host paths handed in here.
-  static String sudoShimScript(String hostLibs, String hostTmp) =>
-      '''
-#!/bin/sh
-# TermCode's sudo — see the note above. No password: the container itself
-# already runs with the app's (only) privileges.
-if [ \$# -eq 0 ]; then
-  echo "usage: sudo [-i] <command>" >&2
-  exit 64
-fi
-PR=/opt/termcode/proot
-[ -x "\$PR" ] || exec "\$@"    # binds missing: run as-is, best effort
-# HOST paths: the inner proot is a host process, its loader env must point
-# at the real hostlibs dir, not the guest bind
-export PROOT_LOADER=$hostLibs/loader.so
-[ -e "$hostLibs/loader32.so" ] && export PROOT_LOADER_32=$hostLibs/loader32.so
-export PROOT_NO_SECCOMP=1
-export PROOT_TMP_DIR=$hostTmp
-export LD_LIBRARY_PATH=$hostLibs
-BINDS="-b /dev -b /proc -b /sys -b /system -b /storage/emulated/0:/storage/emulated/0"
-if [ "\$1" = "-i" ] || [ "\$1" = "-s" ] || [ "\$1" = "su" ]; then
-  # `sudo -i` / `sudo su`: an interactive root shell in /root
-  exec "\$PR" --kill-on-exit --link2symlink -0 -r / -w /root \$BINDS \\
-    /usr/bin/env -i HOME=/root TERM="\$TERM" LANG=C.UTF-8 \\
-    PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\
-    /bin/bash --login
-fi
-exec "\$PR" --kill-on-exit --link2symlink -0 -r / -w "\$PWD" \$BINDS \\
-  /usr/bin/env -i HOME=/root TERM="\$TERM" LANG=C.UTF-8 \\
-  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin "\$@"
-''';
-
-  /// Creates the login user, its home and the sudo shim. Idempotent — also
-  /// upgrades older containers that lived as root in /root: everything in
-  /// the old home moves to /home/user so no file is lost.
-  Future<void> _setupUser() async {
-    var uid = 1000;
+  /// Prepares /root as the login home. Idempotent — also upgrades older
+  /// containers (v11–v14) that lived as `user` in /home/user: everything
+  /// there moves into /root so no file is lost, then the shell files are
+  /// (re)written fresh.
+  Future<void> _setupRoot() async {
     try {
-      final passwd = File('$rootfs/etc/passwd');
-      final group = File('$rootfs/etc/group');
-      var p = _readIfExists(passwd);
-      var g = _readIfExists(group);
-      final m = RegExp('^$user:[^:]*:(\\d+):', multiLine: true).firstMatch(p);
-      if (m == null) {
-        if (p.isNotEmpty && !p.endsWith('\n')) p += '\n';
-        if (g.isNotEmpty && !g.endsWith('\n')) g += '\n';
-        p += '$user:x:1000:1000::/home/$user:/bin/bash\n';
-        g += '$user:x:1000:\n';
-      } else {
-        uid = int.tryParse(m.group(1)!) ?? 1000;
-      }
-      _writeTextFile(passwd.path, p);
-      _writeTextFile(group.path, g);
-    } catch (_) {}
-    _uid = uid;
-
-    try {
-      // the user's home: /root's contents move in (upgrades), then the
-      // shell files are (re)written fresh
-      final newHome = Directory('$rootfs/home/$user')
-        ..createSync(recursive: true);
-      final oldHome = Directory('$rootfs/root');
-      if (oldHome.existsSync()) {
-        for (final e in oldHome.listSync(followLinks: false)) {
-          final dest = '${newHome.path}/${e.path.split('/').last}';
+      final home = Directory('$rootfs/root')..createSync(recursive: true);
+      // v11–v14 containers: move the old /home/user contents into /root
+      final legacy = Directory('$rootfs/home/$user');
+      if (legacy.existsSync()) {
+        for (final e in legacy.listSync(followLinks: false)) {
+          final name = e.path.split('/').last;
+          if (name == '.bashrc' || name == '.profile') continue;
+          final dest = '${home.path}/$name';
           if (FileSystemEntity.typeSync(dest, followLinks: false) ==
               FileSystemEntityType.notFound) {
             try {
@@ -644,47 +571,42 @@ exec "\$PR" --kill-on-exit --link2symlink -0 -r / -w "\$PWD" \$BINDS \\
           }
         }
       }
-      Directory('$rootfs/home/$user/bin').createSync(recursive: true);
-      _writeTextFile('$rootfs/home/$user/.bashrc', userBashrc);
-      _writeTextFile('$rootfs/home/$user/.profile', _profile);
+      Directory('$rootfs/root/bin').createSync(recursive: true);
       _writeTextFile('$rootfs/root/.bashrc', rootBashrc);
       _writeTextFile('$rootfs/root/.profile', _profile);
-      _writeTextFile(
-        '$rootfs/usr/local/bin/sudo',
-        sudoShimScript('$_root/hostlibs', '${AppPaths.root}/tmp'),
-      );
-      _chmodExecutable('$rootfs/usr/local/bin/sudo');
+      // v15: no more sudo shim — the shell is root and plain apt works.
+      // Remove a shim left by v14 so it stops shadowing anything.
+      try {
+        File('$rootfs/usr/local/bin/sudo').deleteSync();
+      } catch (_) {}
     } catch (_) {}
 
     try {
-      // '2': v14 rewrote the sudo shim (host paths in the loader env) —
-      // the version is what makes an older setup refresh its files
-      File(_userMarker).writeAsStringSync('2');
+      // '3': v15 switched the login to root — the version is what makes an
+      // older setup re-run this (idempotent) migration
+      File(_userMarker).writeAsStringSync('3');
     } catch (_) {}
   }
 
-  /// Upgrades a container installed before the current user layout: the
-  /// user, the moved home and the sudo shim (re)appear on the next session.
-  /// The marker carries a version — a bump re-runs the idempotent setup,
-  /// which is how fixes like the v14 sudo shim reach existing installs.
+  /// Upgrades a container installed before the current layout: root's
+  /// home, the migrated files and the storage links (re)appear on the
+  /// next session. The marker carries a version — a bump re-runs the
+  /// idempotent setup, which is how layout changes reach existing
+  /// installs without a reinstall.
   Future<void> ensureUserSetup() async {
     if (!ready) return;
     try {
       final f = File(_userMarker);
-      if (f.existsSync() && f.readAsStringSync() == '2') return;
+      if (f.existsSync() && f.readAsStringSync() == '3') return;
     } catch (_) {
       // unreadable: fall through and re-run the (idempotent) setup
     }
-    await _setupUser();
+    await _setupRoot();
     ensureStorageLinks();
   }
 
-  /// The uid proot should fake for the login shell.
-  int? _uid;
-  int? _uidFromPasswd() =>
-      uidFromPasswd(_readIfExists(File('$rootfs/etc/passwd')), user);
-
-  /// uid of [name] inside a /etc/passwd text, or null when absent.
+  /// uid of [name] inside a /etc/passwd text, or null when absent. Used by
+  /// the setup screens to show which account the container carries.
   static int? uidFromPasswd(String passwd, String name) {
     try {
       final m = RegExp(
@@ -697,16 +619,8 @@ exec "\$PR" --kill-on-exit --link2symlink -0 -r / -w "\$PWD" \$BINDS \\
     }
   }
 
-  String _readIfExists(File f) {
-    try {
-      return f.existsSync() ? f.readAsStringSync() : '';
-    } catch (_) {
-      return '';
-    }
-  }
-
-  /// Writes only when the content differs — the sudo shim and bashrcs are
-  /// rewritten on every setup, but must not lose their mtime when unchanged.
+  /// Writes only when the content differs — the bashrcs are rewritten on
+  /// every setup, but must not lose their mtime when unchanged.
   void _writeTextFile(String path, String content) {
     try {
       final f = File(path);
@@ -745,10 +659,22 @@ exec "\$PR" --kill-on-exit --link2symlink -0 -r / -w "\$PWD" \$BINDS \\
   /// Because the app itself lives on the same filesystem, the links even
   /// resolve on the host side — browsing the Ubuntu home in the file manager
   /// shows the real phone folders through them.
+  /// True when a v14-or-older sudo shim still sits in the container —
+  /// `_setupRoot` deletes it on the next session (tests pin this).
+  bool get hasSudoShim {
+    try {
+      return File('$rootfs/usr/local/bin/sudo').existsSync();
+    } catch (_) {
+      return false;
+    }
+  }
+
   void ensureStorageLinks() {
     if (!ready) return;
-    createStorageLinks(rootfs, 'home/$user');
+    // root is the only login home now; the old user home keeps its links
+    // too so a migrated folder still reaches the phone storage
     createStorageLinks(rootfs, 'root');
+    createStorageLinks(rootfs, 'home/$user');
   }
 
   /// Creates/repairs the link layout inside [rootfs] for the home at [home]
@@ -857,15 +783,11 @@ exec "\$PR" --kill-on-exit --link2symlink -0 -r / -w "\$PWD" \$BINDS \\
       '/system',
       '-b',
       '/storage/emulated/0:/storage/emulated/0',
-      // what the `sudo` shim re-launches proot with
-      '-b',
-      '$_root/hostlibs:/opt/termcode',
     ];
     // start in the opened folder: shared storage keeps its own path, a
     // folder inside the rootfs maps to its path within the container; with
-    // nothing opened the shell starts in the user's home
-    final userHome = '/home/$user';
-    var workDir = userHome;
+    // nothing opened the shell starts in root's home
+    var workDir = '/root';
     if (cwd != null) {
       if (cwd.startsWith('/storage/emulated/0')) {
         workDir = cwd;
@@ -874,7 +796,6 @@ exec "\$PR" --kill-on-exit --link2symlink -0 -r / -w "\$PWD" \$BINDS \\
         workDir = sub.isEmpty ? '/' : sub;
       }
     }
-    final uid = _uid ??= _uidFromPasswd() ?? 1000;
     return [
       _prootBin,
       '--kill-on-exit',
@@ -886,15 +807,18 @@ exec "\$PR" --kill-on-exit --link2symlink -0 -r / -w "\$PWD" \$BINDS \\
       // and coreutils see through completely.
       '--link2symlink',
       '-r', rootfs,
-      // a normal account, like a desktop: the shell is the login user and
-      // `sudo` is the way to root. (-0 would fake root for everything,
-      // which is why the terminal was root before.)
-      '-i', '$uid:$uid',
+      // v15: log in as root. The v11 "normal user + sudo" road turned out
+      // unmaintainable on PRoot — the shipped sudo had to fake root via a
+      // nested proot (real sudo/setuid cannot work here), and one broken
+      // bind made every apt/dpkg run die on "superuser privilege required".
+      // With -0 the shell IS root, plain `apt install` works, and nothing
+      // depends on a second proot layer that can fail.
+      '-0',
       '-w', workDir,
       ...binds,
       '/usr/bin/env',
       '-i',
-      'HOME=$userHome',
+      'HOME=/root',
       'TERM=xterm-256color',
       'COLORTERM=truecolor',
       'LANG=C.UTF-8',
@@ -1043,8 +967,8 @@ exec "\$PR" --kill-on-exit --link2symlink -0 -r / -w "\$PWD" \$BINDS \\
   String get welcome {
     const b = '\x1b[1;32m', d = '\x1b[1;34m', r = '\x1b[0m', m = '\x1b[2m';
     return '${b}Welcome to Ubuntu Linux in TermCode!$r\r\n'
-        '${m}Ubuntu $_ubuntuVersion LTS on PRoot. You are "$user" — use '
-        'sudo for system things.$r\r\n'
+        '${m}Ubuntu $_ubuntuVersion LTS on PRoot, logged in as root — '
+        'apt just works.$r\r\n'
         '\r\n'
         'Your phone storage: $d~/storage$r (Termux-style), also $d/sdcard$r\r\n'
         'and $d/storage/emulated/0$r. The editor and this terminal use the\r\n'
@@ -1052,12 +976,11 @@ exec "\$PR" --kill-on-exit --link2symlink -0 -r / -w "\$PWD" \$BINDS \\
         '\r\n'
         'Get started:\r\n'
         '\r\n'
-        ' $m-$r First run:  ${d}sudo apt update$r\r\n'
-        ' $m-$r Tools:      ${d}sudo apt install git nano curl$r\r\n'
-        ' $m-$r Languages:  ${d}sudo apt install python3 nodejs npm build-essential$r\r\n'
+        ' $m-$r First run:  ${d}apt update$r\r\n'
+        ' $m-$r Tools:      ${d}apt install git nano curl$r\r\n'
+        ' $m-$r Languages:  ${d}apt install python3 nodejs npm build-essential$r\r\n'
         ' $m-$r Search:     ${d}apt search <query>$r\r\n'
-        ' $m-$r Remove:     ${d}sudo apt remove <package>$r\r\n'
-        ' $m-$r Root shell: ${d}sudo -i$r\r\n'
+        ' $m-$r Remove:     ${d}apt remove <package>$r\r\n'
         ' $m-$r Your files: ${d}cd ~/storage/downloads$r\r\n'
         '\r\n';
   }

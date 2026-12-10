@@ -103,36 +103,29 @@ void main() {
     );
   });
 
-  test('the sudo shim re-launches proot with a fake root id', () {
-    final s = UbuntuService.sudoShimScript(
-      '/data/user/0/app/files/ubuntu/hostlibs',
-      '/data/user/0/app/files/tmp',
-    );
-    // it must fake root (what apt/dpkg check) via the bundled proot …
-    expect(s, contains('-0'));
-    expect(s, contains('/opt/termcode/proot'));
-    // … and the loader env must be HOST paths: the inner proot is a host
-    // process whose linker reads them against the host filesystem (guest
-    // paths here are exactly the v13 "proot: not found" bug)
-    expect(
-      s,
-      contains('PROOT_LOADER=/data/user/0/app/files/ubuntu/hostlibs/loader.so'),
-    );
-    expect(
-      s,
-      contains('export LD_LIBRARY_PATH=/data/user/0/app/files/ubuntu/hostlibs'),
-    );
-    expect(s, contains('PROOT_NO_SECCOMP=1'));
-    expect(s, isNot(contains('LD_LIBRARY_PATH=/opt/termcode')));
-    expect(s, isNot(contains('PROOT_LOADER=/opt/termcode')));
-    // and an interactive root shell for `sudo -i` / `sudo su`
-    expect(s, contains(r'"$1" = "-i"'));
+  test('the sudo shim is gone and the welcome shows plain apt', () {
+    // v15: the v11–v14 sudo experiment is retired — root logs in directly,
+    // so no shim may exist to resurrect the old failure mode
+    expect(UbuntuService.instance.hasSudoShim, isFalse);
+    final w = UbuntuService.instance.welcome;
+    expect(w, isNot(contains('sudo')));
+    expect(w, contains('apt update'));
+    expect(w, contains('as root'));
   });
 
-  test("the user's prompt is green and root's is red", () {
-    expect(UbuntuService.userBashrc, contains(r'\u@ubuntu'));
-    expect(UbuntuService.userBashrc, contains('sudo apt update'));
-    expect(UbuntuService.rootBashrc, contains(r'\e[1;31m'));
+  test('the root home pins the migration target', () {
+    // _setupRoot moves old /home/user contents into /root — the getters
+    // are what both the terminal start and the file manager rely on
+    expect(UbuntuService.instance.home, endsWith('/root'));
+  });
+
+  test('the root bashrc: red prompt, plain apt, PATH keeps ~/bin', () {
+    final b = UbuntuService.rootBashrc;
+    expect(b, contains(r'\e[1;31m')); // the classic root warning color
+    expect(b, contains(r'\u@ubuntu'));
+    expect(b, contains("alias update='apt update && apt upgrade -y'"));
+    expect(b, contains(r'"$HOME/bin:$PATH"'));
+    expect(b, isNot(contains('sudo'))); // v15: sudo is gone
   });
 
   test('mergeGroups names every gid the kernel reports', () {

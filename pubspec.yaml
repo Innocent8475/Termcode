@@ -1,7 +1,7 @@
 name: termcode
 description: A mobile code editor for Android storage, FTP, SFTP and Ubuntu.
 publish_to: none
-version: 0.7.1+10
+version: 0.7.2+11
 
 environment:
   sdk: ^3.13.0

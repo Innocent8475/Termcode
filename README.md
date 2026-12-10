@@ -19,7 +19,7 @@ One app, everything on your phone:
 | **Editor** | 25+ languages, autocomplete, code folding, find/replace, multi-tab, comment toggle, duplicate line, sort lines, case ops, opt-in pinch-to-zoom |
 | **Files** | Full file manager: internal storage, FTP/FTPS, SFTP and the Ubuntu container — copy, cut, paste and delete *across* storages in any direction |
 | **Git** | Pure Dart: init/clone, stage, diff, commit, branches, history, push/pull over smart HTTP and SSH |
-| **Terminal** | bash in a real Ubuntu 22.04 userland (proot), multiple sessions, Termux-style storage links |
+| **Terminal** | bash as root in a real Ubuntu 22.04 userland (proot), multiple sessions, plain `apt install`, Termux-style storage links |
 | **Preview** | HTML/Markdown/SVG in a WebView: live reload, desktop/mobile layout, eruda console, open in browser |
 
 TermCode is for working on real projects on a phone: pick a folder, get a
@@ -88,6 +88,10 @@ Termux users expect — `/sdcard`, `/storage/emulated/0`, `~/storage/*` — so
 install nodejs git` gives you a real toolchain.
 
 Multiple sessions, each one a tab in the editor area next to your files —
+the terminal keeps running while you edit. The shell logs in as root: PRoot
+cannot host a real privilege-separated sudo, so v15 dropped that experiment
+and let `apt install …` work directly, like on any root shell.
+
 "Terminal" in the ⋮ menu opens a new bash every time. Minimizing never kills
 the shells: a quiet foreground service keeps the process alive in the
 background while you work elsewhere on the phone. Long-press a folder →

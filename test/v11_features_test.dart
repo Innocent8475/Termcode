@@ -20,23 +20,20 @@ void main() {
     return a;
   }
 
-  test('the container: a normal user with /home/user, sudo for root', () {
-    expect(UbuntuService.user, 'user');
-    expect(UbuntuService.instance.home, endsWith('/home/user'));
+  test('the container: root login, /root home, plain apt', () {
+    // v15: the v11 "normal user + sudo" road is gone — PRoot cannot host a
+    // real sudo, so the shell is root again and `apt install` just works
+    expect(UbuntuService.instance.home, endsWith('/root'));
     expect(
       UbuntuService.instance.systemRoot,
       UbuntuService.instance.rootfs,
     ); // the file manager browses /
-    // the shell fakes the login uid, not root
-    expect(UbuntuService.instance.launchArgs().join(' '), contains('-i'));
-    expect(
-      UbuntuService.instance.launchArgs().join(' '),
-      isNot(contains(' -0')),
-    );
-    expect(
-      UbuntuService.instance.launchArgs().join(' '),
-      contains('HOME=/home/user'),
-    );
+    final launch = UbuntuService.instance.launchArgs().join(' ');
+    expect(launch, contains(' -0 ')); // root
+    // no faked login uid anymore — only `env -i` may contain an -i
+    expect(RegExp(r' -i \d+:\d+ ').hasMatch(launch), isFalse);
+    expect(launch, contains('HOME=/root'));
+    expect(launch, contains('-w /root')); // starts in the home
   });
 
   test('an untouched tab makes room for the next opened file', () async {

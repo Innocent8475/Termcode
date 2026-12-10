@@ -1,11 +1,47 @@
 # TermCode — Changelog
 
-Everything done on top of the v6 project, newest first: **v11.1** (sudo,
-groups, SFTP, terminal close, themes & fonts), **v11** (normal
+Everything done on top of the v6 project, newest first: **v11.2** (root
+login, plain apt, new screenshots), **v11.1** (sudo, groups, SFTP,
+terminal close, themes & fonts), **v11** (normal
 user, file manager from /, tab & find popups), **v10** (terminal as the
 only placement, ⋮ menu), **v9** (open-source release build), **v8.1**
 (file manager, terminal as a tab, eruda console), **v8** (review pass),
 **v7.1** (fixes & features), **v7.0** (Ubuntu terminal container).
+
+---
+
+## v11.2 — Root login, plain apt, honest screenshots (0.7.2)
+
+### Root, not "user + sudo"
+- **The v11 experiment is retired.** PRoot runs everything with the app's
+  single uid, so a normal user could never run a *real* sudo — v14's shim
+  re-launched proot to fake root, and the first broken bind killed every
+  `apt`/`dpkg` run ("superuser privilege required", then git/node/npm
+  "command not found"). The shell now logs in as root (`-0`,
+  `HOME=/root`): **plain `apt update && apt install …` works**, no
+  second proot layer, no failure mode to hide.
+- **The sudo shim is deleted** from existing containers on the next
+  session (marker bumped to '3'), so it stops shadowing anything.
+- **Nothing is lost:** old `/home/user` contents move into `/root` on
+  upgrade (the old `.bashrc`/`.profile` are replaced — they pointed at
+  sudo aliases). The red root prompt stays, `update` is now `apt update
+  && apt upgrade -y`, and `~/bin` stays on `PATH`.
+- **Storage links** are created for both homes — `/root` (the login
+  home) and the legacy `/home/user` path if it still holds files.
+- The welcome banner and the Settings terminal preview show the root
+  prompt and plain apt commands.
+
+### Screenshots
+- **README screenshots replaced** with current ones: the editor
+  (syntax-highlighted HTML with the Dracula theme), the terminal
+  showing the container, the file tree, the "Open from" sheet and
+  Settings — the two hero shots (editor, terminal) first.
+
+### Stability
+- Marker-versioned setup re-runs the idempotent `/root` migration when
+  an older container (v11–v14) opens a session — no reinstall.
+- Tests updated to pin the root launch (`-0`, `HOME=/root`, work dir
+  `/root`), the plain-apt bashrc, and that no sudo shim survives.
 
 ---
 
