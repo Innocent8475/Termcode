@@ -81,7 +81,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
     if (s.kind == SourceKind.ubuntu && !app.ubuntu.ready) {
       showToast(
         context,
-        'Ubuntu is not installed yet — open the terminal once (about 26 MB) '
+        'Ubuntu is not installed yet — open the terminal once (about 30 MB) '
         'and its home appears here.',
       );
       return;

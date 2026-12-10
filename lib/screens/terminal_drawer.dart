@@ -270,8 +270,8 @@ class _UbuntuInstaller extends StatelessWidget {
                     ? (ubuntu.error ?? 'Something went wrong.')
                     : installing
                     ? 'The terminal opens as soon as the download and setup are done.'
-                    : 'The terminal runs Ubuntu 22.04 on your phone. About '
-                          '26 MB are downloaded, checked and unpacked once.',
+                    : 'The terminal runs Ubuntu 24.04 on your phone. About '
+                          '30 MB are downloaded, checked and unpacked once.',
                 textAlign: TextAlign.center,
                 style: AppText.small.copyWith(
                   color: failed ? c.danger : c.muted,

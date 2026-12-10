@@ -20,10 +20,10 @@ void main() {
     return a;
   }
 
-  test('the container: root login, /root home, plain apt', () {
-    // v15: the v11 "normal user + sudo" road is gone — PRoot cannot host a
-    // real sudo, so the shell is root again and `apt install` just works
-    expect(UbuntuService.instance.home, endsWith('/root'));
+  test('the container: root login, /home/dev start, plain apt', () {
+    // v16: the "normal user + sudo" road is gone for good — PRoot cannot
+    // host a real sudo, so the shell is root and `apt install` just works
+    expect(UbuntuService.instance.home, endsWith('rootfs/home/dev'));
     expect(
       UbuntuService.instance.systemRoot,
       UbuntuService.instance.rootfs,
@@ -32,8 +32,8 @@ void main() {
     expect(launch, contains(' -0 ')); // root
     // no faked login uid anymore — only `env -i` may contain an -i
     expect(RegExp(r' -i \d+:\d+ ').hasMatch(launch), isFalse);
-    expect(launch, contains('HOME=/root'));
-    expect(launch, contains('-w /root')); // starts in the home
+    expect(launch, contains('HOME=/home/dev'));
+    expect(launch, contains('-w /home/dev')); // the required default cwd
   });
 
   test('an untouched tab makes room for the next opened file', () async {

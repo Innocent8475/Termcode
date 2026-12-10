@@ -476,7 +476,7 @@ Future<void> openTerminalFlow(
     context,
     title: 'Set up Ubuntu?',
     message:
-        'The terminal runs Ubuntu 22.04 on your phone. About 26 MB will be '
+        'The terminal runs Ubuntu 24.04 on your phone. About 30 MB will be '
         'downloaded, checked and unpacked now. This happens once; the terminal '
         'opens as soon as it is done.',
     confirmLabel: 'Download',

@@ -780,11 +780,11 @@ class TerminalSettingsPage extends StatelessWidget {
           builder: (context, _) => SGroup(
             label: 'Ubuntu (proot)',
             footer:
-                'The terminal runs bash inside an Ubuntu 22.04 container '
-                '(downloaded once, ~26 MB) in the app\'s private storage. '
-                'Your phone storage is linked in at ~/storage (Termux-style, '
-                'also /sdcard); the Ubuntu home is in the file manager under '
-                'Files → Ubuntu.',
+                'The terminal runs bash as root inside an Ubuntu 24.04.5 '
+                'container (downloaded once, ~30 MB) in the app\'s private '
+                'storage. Your phone storage is linked in at ~/storage '
+                '(Termux-style, also /sdcard); the Ubuntu home is in the '
+                'file manager under Files → Ubuntu.',
             rows: [
               SInfo(
                 icon: IconsaxPlusBroken.cpu,
@@ -793,7 +793,7 @@ class TerminalSettingsPage extends StatelessWidget {
                   UbuntuState.missing => 'not installed',
                   UbuntuState.installing =>
                     ubuntu.progress.isEmpty ? 'installing…' : ubuntu.progress,
-                  UbuntuState.ready => 'ready (22.04 LTS)',
+                  UbuntuState.ready => 'ready (24.04.5 LTS)',
                   UbuntuState.failed => 'failed',
                 },
               ),
@@ -1107,7 +1107,7 @@ class AboutPage extends StatelessWidget {
             const SInfo(
               icon: IconsaxPlusBroken.info_circle,
               title: 'Version',
-              value: '0.7.2',
+              value: '0.8.0',
             ),
             SInfo(
               icon: IconsaxPlusBroken.text,
@@ -1259,7 +1259,7 @@ class TerminalFontPage extends StatelessWidget {
                         borderRadius: context.rad('smallCard'),
                       ),
                       child: Text(
-                        'root@ubuntu:~/storage/downloads# apt install git\n'
+                        'root@ubuntu:/home/dev# apt install git\n'
                         'Reading package lists... Done',
                         style: TextStyle(
                           fontFamily: f.family,

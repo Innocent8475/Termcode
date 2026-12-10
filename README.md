@@ -19,7 +19,7 @@ One app, everything on your phone:
 | **Editor** | 25+ languages, autocomplete, code folding, find/replace, multi-tab, comment toggle, duplicate line, sort lines, case ops, opt-in pinch-to-zoom |
 | **Files** | Full file manager: internal storage, FTP/FTPS, SFTP and the Ubuntu container — copy, cut, paste and delete *across* storages in any direction |
 | **Git** | Pure Dart: init/clone, stage, diff, commit, branches, history, push/pull over smart HTTP and SSH |
-| **Terminal** | bash as root in a real Ubuntu 22.04 userland (proot), multiple sessions, plain `apt install`, Termux-style storage links |
+| **Terminal** | bash as root in a real Ubuntu 24.04 LTS userland (proot), multiple sessions, plain `apt install`, Termux-style storage links |
 | **Preview** | HTML/Markdown/SVG in a WebView: live reload, desktop/mobile layout, eruda console, open in browser |
 
 TermCode is for working on real projects on a phone: pick a folder, get a
@@ -80,17 +80,19 @@ Commits are byte-perfect against real `git` — the object model, index and
 pack handling are implemented in `lib/git/`.
 
 ### A terminal that is actually a terminal
-bash inside a genuine Ubuntu 22.04 userland via proot (binaries bundled in
-the APK; ~26 MB rootfs downloaded on first open, checksum-verified and
-resumable). Your phone storage is mounted inside the container at the paths
-Termux users expect — `/sdcard`, `/storage/emulated/0`, `~/storage/*` — so
+bash inside a genuine Ubuntu 24.04.5 LTS (Noble Numbat) userland via proot (binaries bundled in
+the APK; the official `ubuntu-base` image, ~30 MB, downloaded on first
+open, checksum-verified and resumable — the extraction is only accepted
+when `/etc/os-release` really reports Noble 24.04.5). Your phone storage
+is mounted inside the container at the paths Termux users expect —
+`/sdcard`, `/storage/emulated/0`, `~/storage/*` — so
 `cd ~/storage/downloads && git clone …` just works. `apt update && apt
 install nodejs git` gives you a real toolchain.
 
 Multiple sessions, each one a tab in the editor area next to your files —
-the terminal keeps running while you edit. The shell logs in as root: PRoot
-cannot host a real privilege-separated sudo, so v15 dropped that experiment
-and let `apt install …` work directly, like on any root shell.
+the terminal keeps running while you edit. The shell logs in as root and
+starts in `/home/dev`: PRoot cannot host a privilege-separated sudo, so
+plain `apt install …` works directly, like on any root shell.
 
 "Terminal" in the ⋮ menu opens a new bash every time. Minimizing never kills
 the shells: a quiet foreground service keeps the process alive in the
@@ -131,6 +133,45 @@ android/       manifest, MainActivity (env + keep-alive channels),
 The two vendored forks exist because upstream lacked a `fontWeight` field
 in `CodeEditorStyle` and word-boundary wrapping in the terminal — both are
 small, commented patches; upstreaming is a long-term goal.
+
+### The Ubuntu container, end to end
+
+The terminal stack is a single proot session per tab — no nested proot,
+no wrappers:
+
+```
+first open   download ubuntu-base-24.04.5-base-<abi>.tar.gz (cdimage)
+             → verify SHA-256 (shipped + live SHA256SUMS)
+             → extract (system tar, pure-Dart fallback)
+             → accept only if /etc/os-release = "24.04.5 (Noble Numbat)"
+             → configure (resolv.conf, apt sandbox= root, /home/dev,
+                bashrc/profile, ~/storage links)
+             → write the ready marker
+every tab     proot --kill-on-exit --link2symlink -r <rootfs> -0
+                 -w /home/dev  -b /dev -b /proc -b /sys -b /system
+                 -b /storage/emulated/0:/storage/emulated/0
+                 /usr/bin/env -i HOME=/home/dev TERM=xterm-256color …
+                 /bin/bash --login
+```
+
+Key choices, each pinned by tests (`test/storage_links_test.dart`):
+
+- **Root login (`-0`)** — proot-distro's own default. PRoot has no setuid
+  binaries, so a normal user could never run a *real* sudo; a fake one
+  means a second proot layer bound into the guest, which is exactly the
+  "sudo: /opt/termcode/proot not found" failure this replaces. As root,
+  plain `apt install` just works.
+- **`/home/dev` as the default cwd** — created on install, used for `-w`
+  and `HOME`. The editor and the file manager keep their own folders; the
+  terminal location is independent.
+- **`--link2symlink`** — Android's SELinux denies `link(2)` to every app;
+  dpkg's status backup would fail without it.
+- **APT::Sandbox::User "root"** — apt's `_apt` sandbox user cannot be
+  honoured under proot; staying root avoids the setgroups errors.
+- **Extraction is validated, not trusted**: gzip trailer check, SHA-256,
+  required files, the Noble deb822 sources, os-release — a truncated or
+  mislabelled image never reads as "ready", and an interrupted install
+  stays cleanly "missing" (the marker is deleted first, written last).
 
 ## FAQ
 

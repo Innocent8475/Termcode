@@ -1,12 +1,71 @@
 # TermCode — Changelog
 
-Everything done on top of the v6 project, newest first: **v11.2** (root
+Everything done on top of the v6 project, newest first: **v12** (Ubuntu
+24.04.5 Noble, /home/dev, fresh-install architecture), **v11.2** (root
 login, plain apt, new screenshots), **v11.1** (sudo, groups, SFTP,
 terminal close, themes & fonts), **v11** (normal
 user, file manager from /, tab & find popups), **v10** (terminal as the
 only placement, ⋮ menu), **v9** (open-source release build), **v8.1**
 (file manager, terminal as a tab, eruda console), **v8** (review pass),
 **v7.1** (fixes & features), **v7.0** (Ubuntu terminal container).
+
+---
+
+## v12 — Ubuntu 24.04.5 LTS, /home/dev, fresh-install rebuild (0.8.0)
+
+This is a fresh release: the preview build is uninstalled first, and this
+version installs from scratch. No migration code for old preview
+containers is included or needed.
+
+### Ubuntu 24.04.5 LTS (Noble Numbat)
+- **The container is now the official `ubuntu-base-24.04.5-base-<abi>.tar.gz`**
+  from cdimage.ubuntu.com (arm64 default, armhf and amd64 selected by the
+  device ABI). The published SHA-256 of every image is shipped in the app
+  and checked on every install — on top of the live SHA256SUMS fetch — so
+  verification works even when the checksum list cannot be fetched.
+- **The extract acceptance test now pins the release itself:** the image
+  must contain `VERSION="24.04.5 LTS (Noble Numbat)"` with
+  `VERSION_CODENAME=noble` in `/etc/os-release`, and the Noble deb822
+  sources file `etc/apt/sources.list.d/ubuntu.sources` — a renamed older
+  image or a jammy/noble mix cannot pass as ready. `cat /etc/os-release`
+  in the terminal reports Noble 24.04.5.
+- **Verified against the real image end-to-end:** checksum, system-tar
+  extraction, the pure-Dart fallback extractor (2562 files, 194
+  symlinks, 0 errors, no PAX junk), Noble-only apt suites, and the
+  interrupted-install behaviour.
+
+### The sudo failure, and the architecture that replaces it
+- **Root cause of `/usr/local/bin/sudo: exec: /opt/termcode/proot: not found`:**
+  the wrapper re-launched a *host* proot binary from *inside* the outer
+  proot session, bound in via `-b hostlibs:/opt/termcode`. PRoot does not
+  support running nested like that (it refuses a second translation
+  layer), so the shim's exec failed at the loader. The whole "normal
+  user + fake sudo" stack (v11–v15) was fighting the platform: PRoot has
+  no setuid binaries, so no real sudo can exist inside the container.
+- **Final architecture: the shell logs in as root** (proot `-0`), exactly
+  like proot-distro's default. Plain `apt update && apt install git`
+  works with no wrapper, no nested proot, no shim. The prompt is the
+  classic red root prompt.
+
+### The terminal starts in /home/dev
+- **`/home/dev` is created on every fresh install** and is the default
+  working directory of every terminal session (`-w /home/dev`,
+  `HOME=/home/dev`), like a desktop user's project home. The editor and
+  the file manager keep their own folders — the terminal location is
+  independent. `~/bin` stays on PATH, Termux-style `~/storage/*` links
+  are created in both `/home/dev` and `/root`.
+
+### Removed obsolete components
+- Ubuntu 22.04 download URL, build name and every "22.04" UI string.
+- The sudo shim generator, the shim-deletion check and `hasSudoShim`.
+- The v11–v15 migration machinery: `.user-setup` marker,
+  `ensureUserSetup`, the `/home/user` → `/root` file migration, and the
+  `user` account concept with its `uidFromPasswd` helper.
+- The hostlibs copies of proot/loader/loader32 that existed only to be
+  exec'd by the shim (only the libtalloc SONAME copy remains, which the
+  outer proot itself needs), and the `_chmodExecutable` helper that
+  served them.
+- `~/storage` links for the obsolete `/home/user`.
 
 ---
 

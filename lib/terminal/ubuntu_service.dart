@@ -16,7 +16,7 @@ enum UbuntuState { missing, installing, ready, failed }
 ///
 /// proot + loader (+ libtalloc, libandroid-shmem) ship inside the APK as
 /// jniLibs (extracted by the system, executable). The Ubuntu rootfs is
-/// downloaded on first use (~26 MB) and unpacked into the app's internal
+/// downloaded on first use (~30 MB) and unpacked into the app's internal
 /// storage (/data/data/…): unlike the shared external app folder it is
 /// case-sensitive and — thanks to the API 28 target — executable, so the
 /// container actually runs. Only this app can see those files; the Ubuntu
@@ -31,22 +31,37 @@ class UbuntuService extends ChangeNotifier {
   /// platform channel at boot, defaults to arm64.
   String abi = 'arm64';
 
-  static const _ubuntuVersion = '22.04';
-  static const _ubuntuBuild = '22.04-base';
+  /// The Ubuntu release the container runs. Must match the image actually
+  /// downloaded (see [_imageFile]) — os-release inside the rootfs is what
+  /// `cat /etc/os-release` reports, so a bump here goes with an image bump.
+  static const ubuntuVersion = '24.04.5';
+  static const ubuntuCodename = 'noble';
+
+  /// Image file name per abi on cdimage.ubuntu.com (ubuntu-base releases).
+  static const _imageBuild = '24.04.5-base';
+
+  /// SHA-256 of each published image, straight from the release's
+  /// SHA256SUMS. A hardcoded value makes first-use verification work even
+  /// when the checksum list itself cannot be fetched; the fetched list
+  /// still wins when available (image revision changes).
+  static const _imageSha256 = {
+    'arm64': 'a91d5a93010193712d346d761372b7c9db6dfcf093893161c64ca107f05914f2',
+    'armhf': '4fcee4d278f1c5232e085a021a85e4c6cef3853557a88d98ff380b5e5d5841bb',
+    'amd64': 'e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86',
+  };
 
   String get _root => '${AppPaths.root}/ubuntu';
   String get rootfs => '$_root/rootfs';
 
-  /// The login user inside the container: a normal account, not root — the
-  /// shell starts in its home under /home and `sudo` is the way to root,
-  /// exactly like a desktop. ("Why was it root before?" — PRoot cannot run
-  /// setuid binaries, so a normal user could never elevate; the sudo shim
-  /// below is what finally makes the normal-user layout work.)
-  static const user = 'user';
+  /// The default working directory of a terminal session: a fresh /home/dev
+  /// the installer creates (never /root or / — a project workspace, like
+  /// any Ubuntu desktop user home). Only the terminal defaults here; the
+  /// editor and the file manager keep their own folders.
+  static const devHome = '/home/dev';
 
-  /// The user's home in the container (/home/user). Also the default folder
-  /// of a terminal session and its HOST working directory.
-  String get home => '$rootfs/root';
+  /// The login home on the HOST side (the pty's working directory):
+  /// rootfs/home/dev, which the installer guarantees to exist.
+  String get home => '$rootfs$devHome';
 
   /// The whole container filesystem — the file manager browses it from its
   /// `/`, like any Linux file browser, not just the home folder.
@@ -54,18 +69,28 @@ class UbuntuService extends ChangeNotifier {
 
   String get tools => '$_root/tools';
   String get marker => '$_root/.ready';
-  String get _userMarker => '$_root/.user-setup';
 
   /// Remote rootfs (per abi). Users can override via prefs 'ubuntuMirror'.
   String get _rootfsUrl =>
       'https://cdimage.ubuntu.com/ubuntu-base/releases/'
-      '$_ubuntuVersion/release/ubuntu-base-$_ubuntuBuild-$abiUrl.tar.gz';
+      '24.04/release/$_imageFile';
 
   String get abiUrl => switch (abi) {
     'arm64' => 'arm64',
     'arm' => 'armhf',
     _ => 'amd64',
   };
+
+  /// The published image name for the current abi.
+  String get _imageFile => 'ubuntu-base-$_imageBuild-$abiUrl.tar.gz';
+
+  /// The image file the installer downloads for the current device abi —
+  /// public so the tests can pin the exact artifact.
+  String get imageFileName => _imageFile;
+
+  /// The published SHA-256 for the image of [abi] ('arm64' | 'armhf' |
+  /// 'amd64'), or null when unknown. Public for the tests.
+  String? sha256ForImage(String abi) => _imageSha256[abi];
 
   bool get ready => File(marker).existsSync();
 
@@ -89,14 +114,17 @@ class UbuntuService extends ChangeNotifier {
     }
   }
 
-  /// Cheap marker sanity check: the files the terminal and dpkg need must
-  /// exist. A damaged rootfs should not be treated as "ready".
+  /// Cheap marker sanity check: the files the terminal, dpkg and apt need
+  /// must exist. A damaged rootfs should not be treated as "ready".
   bool get _markerIsHealthy {
     const needed = [
       'usr/bin/bash',
       'usr/bin/env',
       'usr/bin/dpkg',
+      'usr/bin/apt-get',
       'var/lib/dpkg/status',
+      // Noble: the archive moved to the deb822 file; apt is dead without it
+      'etc/apt/sources.list.d/ubuntu.sources',
     ];
     for (final n in needed) {
       if (FileSystemEntity.typeSync('$rootfs/$n') ==
@@ -158,13 +186,15 @@ class UbuntuService extends ChangeNotifier {
       final tgz = File(_downloadFile);
       if (!tgz.existsSync() || !_tgzLooksComplete(tgz)) {
         if (tgz.existsSync()) tgz.deleteSync();
-        _setProgress('Downloading Ubuntu $_ubuntuVersion…');
+        _setProgress('Downloading Ubuntu $ubuntuVersion…');
         await _download(_rootfsUrl, tgz);
       }
 
-      // integrity: compare with Ubuntu's published SHA256SUMS
+      // integrity: SHA256SUMS when Ubuntu's list can be fetched, the
+      // published value baked into the build otherwise — either way a
+      // truncated or tampered download never gets unpacked
       _setProgress('Verifying download…');
-      final want = await _expectedSha256();
+      final want = await _expectedSha256() ?? _imageSha256[abiUrl];
       if (want != null) {
         final got = await _sha256Of(tgz);
         if (got != want) {
@@ -195,7 +225,7 @@ class UbuntuService extends ChangeNotifier {
       await ensureAndroidGroups();
 
       File(marker).writeAsStringSync(DateTime.now().toIso8601String());
-      // keep the tarball around? It is ~26 MB; delete to save space.
+      // keep the tarball around? It is ~30 MB; delete to save space.
       if (tgz.existsSync()) tgz.deleteSync();
       state = UbuntuState.ready;
       _setProgress('Ready');
@@ -309,7 +339,8 @@ class UbuntuService extends ChangeNotifier {
       }
       if (!resumed) have = 0;
       final remaining = res.contentLength;
-      final total = remaining > 0 ? have + remaining : 27660560;
+      // ~30 MB Noble image; the exact size arrives with the response headers
+      final total = remaining > 0 ? have + remaining : 29936675;
       final sink = part.openSync(
         mode: resumed ? FileMode.append : FileMode.write,
       );
@@ -479,8 +510,16 @@ class UbuntuService extends ChangeNotifier {
       ...checkDir('usr/bin', ['bash', 'env', 'dpkg', 'apt-get']),
       ...checkDir('var/lib/dpkg', ['status']),
       ...checkDir('etc/dpkg', ['dpkg.cfg']),
+      // the container must really be Noble 24.04.5 — not an older image
+      // renamed to look like it
+      ...checkDir('etc/apt/sources.list.d', ['ubuntu.sources']),
     ];
     if (missing.isNotEmpty) return 'missing ${missing.take(3).join(', ')}';
+    final osr = _readGuestFile('$rootfs/etc/os-release');
+    if (!osr.contains('VERSION="24.04.5 LTS (Noble Numbat)"') ||
+        !osr.contains('VERSION_CODENAME=noble')) {
+      return 'not Ubuntu 24.04.5 (os-release mismatch)';
+    }
     if (!scanAll) return null;
     try {
       final junk = await Isolate.run(() {
@@ -523,16 +562,18 @@ class UbuntuService extends ChangeNotifier {
       );
     } catch (_) {}
 
-    // login home (/root) and the storage links
-    await _setupRoot();
+    // login home (/home/dev) and the storage links
+    await _setupDevHome();
     ensureStorageLinks();
   }
 
-  // ------------------------------------------------------- the login user
+  // ------------------------------------------------------ the login account
 
   /// The prompt + aliases every interactive root shell gets. The prompt is
   /// the classic red root prompt — a desktop convention that says "handle
-  /// with care", and here it is also simply true.
+  /// with care", and here it is also simply true: PRoot cannot host real
+  /// privilege separation (no setuid binaries), so the login shell is root
+  /// and `apt install …` works without any wrapper.
   static const rootBashrc = r'''
 # TermCode Ubuntu prompt (root)
 case "$-" in *i*)
@@ -549,73 +590,27 @@ case "$-" in *i*)
       r'''[ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"
 ''';
 
-  /// Prepares /root as the login home. Idempotent — also upgrades older
-  /// containers (v11–v14) that lived as `user` in /home/user: everything
-  /// there moves into /root so no file is lost, then the shell files are
-  /// (re)written fresh.
-  Future<void> _setupRoot() async {
+  /// Creates the default working directory, /home/dev, and its shell files.
+  /// Fresh installs only — the container ships empty and this is the whole
+  /// "user setup" there is. Runs on every install; idempotent.
+  Future<void> _setupDevHome() async {
     try {
-      final home = Directory('$rootfs/root')..createSync(recursive: true);
-      // v11–v14 containers: move the old /home/user contents into /root
-      final legacy = Directory('$rootfs/home/$user');
-      if (legacy.existsSync()) {
-        for (final e in legacy.listSync(followLinks: false)) {
-          final name = e.path.split('/').last;
-          if (name == '.bashrc' || name == '.profile') continue;
-          final dest = '${home.path}/$name';
-          if (FileSystemEntity.typeSync(dest, followLinks: false) ==
-              FileSystemEntityType.notFound) {
-            try {
-              e.renameSync(dest);
-            } catch (_) {}
-          }
-        }
-      }
-      Directory('$rootfs/root/bin').createSync(recursive: true);
+      Directory('$rootfs$devHome/bin').createSync(recursive: true);
+      _writeTextFile('$rootfs$devHome/.bashrc', rootBashrc);
+      _writeTextFile('$rootfs$devHome/.profile', _profile);
+      // a login shell as root: HOME must match the directory it starts in
       _writeTextFile('$rootfs/root/.bashrc', rootBashrc);
       _writeTextFile('$rootfs/root/.profile', _profile);
-      // v15: no more sudo shim — the shell is root and plain apt works.
-      // Remove a shim left by v14 so it stops shadowing anything.
-      try {
-        File('$rootfs/usr/local/bin/sudo').deleteSync();
-      } catch (_) {}
-    } catch (_) {}
-
-    try {
-      // '3': v15 switched the login to root — the version is what makes an
-      // older setup re-run this (idempotent) migration
-      File(_userMarker).writeAsStringSync('3');
     } catch (_) {}
   }
 
-  /// Upgrades a container installed before the current layout: root's
-  /// home, the migrated files and the storage links (re)appear on the
-  /// next session. The marker carries a version — a bump re-runs the
-  /// idempotent setup, which is how layout changes reach existing
-  /// installs without a reinstall.
-  Future<void> ensureUserSetup() async {
-    if (!ready) return;
+  /// Reads a small file inside the rootfs (used by the os-release check).
+  static String _readGuestFile(String path) {
     try {
-      final f = File(_userMarker);
-      if (f.existsSync() && f.readAsStringSync() == '3') return;
+      final f = File(path);
+      return f.existsSync() ? f.readAsStringSync() : '';
     } catch (_) {
-      // unreadable: fall through and re-run the (idempotent) setup
-    }
-    await _setupRoot();
-    ensureStorageLinks();
-  }
-
-  /// uid of [name] inside a /etc/passwd text, or null when absent. Used by
-  /// the setup screens to show which account the container carries.
-  static int? uidFromPasswd(String passwd, String name) {
-    try {
-      final m = RegExp(
-        '^$name:[^:]*:(\\d+):',
-        multiLine: true,
-      ).firstMatch(passwd);
-      return int.tryParse(m?.group(1) ?? '');
-    } catch (_) {
-      return null;
+      return '';
     }
   }
 
@@ -630,22 +625,6 @@ case "$-" in *i*)
     } catch (_) {}
   }
 
-  /// Best-effort chmod through the shell — Dart has no chmod, and the sudo
-  /// shim (and the proot copy it execs) must be executable.
-  void _chmodExecutable(String path) {
-    for (final shell in const ['/system/bin/sh', '/bin/sh']) {
-      try {
-        final r = Process.runSync(shell, [
-          '-c',
-          'chmod 755 "\$1"',
-          'chmod',
-          path,
-        ]);
-        if (r.exitCode == 0) return;
-      } catch (_) {}
-    }
-  }
-
   /// Termux-style storage links inside the container — real symlinks in the
   /// rootfs, not just proot bind mounts, so they show up in the in-app file
   /// browser AND git / node / anything installed with apt resolves them:
@@ -653,28 +632,15 @@ case "$-" in *i*)
   ///   /storage/self/primary   -> /storage/emulated/0   (Android's canonical)
   ///   /shared                 -> /storage/emulated/0   (TermCode's shortcut)
   ///   ~/storage/shared|downloads|dcim|pictures|music|movies
-  /// ~/storage stays the normal shared-storage entry point in the home; the
-  /// duplicate ~/shared is useless and removed on upgrade. Created in the
-  /// login user's home and root's (for `sudo -i`).
+  /// Created in the login home (/home/dev) and root's — the two homes a
+  /// shell can start in.
   /// Because the app itself lives on the same filesystem, the links even
   /// resolve on the host side — browsing the Ubuntu home in the file manager
   /// shows the real phone folders through them.
-  /// True when a v14-or-older sudo shim still sits in the container —
-  /// `_setupRoot` deletes it on the next session (tests pin this).
-  bool get hasSudoShim {
-    try {
-      return File('$rootfs/usr/local/bin/sudo').existsSync();
-    } catch (_) {
-      return false;
-    }
-  }
-
   void ensureStorageLinks() {
     if (!ready) return;
-    // root is the only login home now; the old user home keeps its links
-    // too so a migrated folder still reaches the phone storage
+    createStorageLinks(rootfs, devHome.substring(1)); // home/dev
     createStorageLinks(rootfs, 'root');
-    createStorageLinks(rootfs, 'home/$user');
   }
 
   /// Creates/repairs the link layout inside [rootfs] for the home at [home]
@@ -744,26 +710,12 @@ case "$-" in *i*)
     final native = _nativeDir;
     if (native == null) return;
     try {
-      final dstDir = Directory('$_root/hostlibs')..createSync(recursive: true);
-      // libtalloc under its real SONAME, plus proot and the loaders under
-      // the names the `sudo` shim uses inside the container — the whole dir
-      // is bound at /opt/termcode.
-      const copies = {
-        'libtalloc.so': 'libtalloc.so.2',
-        'libproot.so': 'proot',
-        'libproot_loader.so': 'loader.so',
-        'libproot_loader32.so': 'loader32.so',
-      };
-      for (final e in copies.entries) {
-        final src = File('$native/${e.key}');
-        if (!src.existsSync()) continue;
-        final dst = File('${dstDir.path}/${e.value}');
-        if (!dst.existsSync() || dst.lengthSync() != src.lengthSync()) {
-          src.copySync(dst.path);
-        }
+      final dst = File('$_root/hostlibs/libtalloc.so.2');
+      final src = File('$native/libtalloc.so');
+      if (!dst.existsSync() || dst.lengthSync() != src.lengthSync()) {
+        dst.parent.createSync(recursive: true);
+        src.copySync(dst.path);
       }
-      // the shim exec()s this copy — it must be executable
-      _chmodExecutable('${dstDir.path}/proot');
     } catch (_) {}
   }
 
@@ -786,8 +738,8 @@ case "$-" in *i*)
     ];
     // start in the opened folder: shared storage keeps its own path, a
     // folder inside the rootfs maps to its path within the container; with
-    // nothing opened the shell starts in root's home
-    var workDir = '/root';
+    // nothing opened the shell starts in the default working directory
+    var workDir = devHome;
     if (cwd != null) {
       if (cwd.startsWith('/storage/emulated/0')) {
         workDir = cwd;
@@ -807,18 +759,17 @@ case "$-" in *i*)
       // and coreutils see through completely.
       '--link2symlink',
       '-r', rootfs,
-      // v15: log in as root. The v11 "normal user + sudo" road turned out
-      // unmaintainable on PRoot — the shipped sudo had to fake root via a
-      // nested proot (real sudo/setuid cannot work here), and one broken
-      // bind made every apt/dpkg run die on "superuser privilege required".
-      // With -0 the shell IS root, plain `apt install` works, and nothing
-      // depends on a second proot layer that can fail.
+      // Log in as root (proot-distro's default). PRoot has no setuid
+      // binaries, so no privilege elevation exists inside the container
+      // — a normal user could never become root, and faking it would
+      // mean a second proot layer bound into the guest that can fail at
+      // exec. With -0 the shell IS root and `apt install` just works.
       '-0',
       '-w', workDir,
       ...binds,
       '/usr/bin/env',
       '-i',
-      'HOME=/root',
+      'HOME=$devHome',
       'TERM=xterm-256color',
       'COLORTERM=truecolor',
       'LANG=C.UTF-8',
@@ -966,9 +917,8 @@ case "$-" in *i*)
   /// The welcome text shown once per terminal session.
   String get welcome {
     const b = '\x1b[1;32m', d = '\x1b[1;34m', r = '\x1b[0m', m = '\x1b[2m';
-    return '${b}Welcome to Ubuntu Linux in TermCode!$r\r\n'
-        '${m}Ubuntu $_ubuntuVersion LTS on PRoot, logged in as root — '
-        'apt just works.$r\r\n'
+    return '${b}Welcome to Ubuntu $ubuntuVersion LTS in TermCode!$r\r\n'
+        '${m}Noble Numbat on PRoot, logged in as root — apt just works.$r\r\n'
         '\r\n'
         'Your phone storage: $d~/storage$r (Termux-style), also $d/sdcard$r\r\n'
         'and $d/storage/emulated/0$r. The editor and this terminal use the\r\n'

@@ -1009,14 +1009,13 @@ class AppState extends ChangeNotifier {
 
   /// Creates a terminal session inside the Ubuntu container. [cwd] is the
   /// host folder to start in (a tree folder via "Open in Terminal", or none
-  /// for the container home). Returns null while Ubuntu is not set up yet —
-  /// the terminal then shows the installer instead.
+  /// for the container's default working directory). Returns null while
+  /// Ubuntu is not set up yet — the terminal then shows the installer.
   Future<TermSession?> newTerminal({
     String? cwd,
     bool showWelcome = true,
   }) async {
     if (!ubuntu.ready) return null;
-    await ubuntu.ensureUserSetup();
     await ubuntu.ensureAndroidGroups();
     ubuntu.ensureStorageLinks();
     final t = TermSession(

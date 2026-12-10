@@ -7,6 +7,8 @@ analyzer:
     # Their own analysis_options are stricter in places. Compilation of the
     # forks is verified by the test suite.
     - packages/**
+    # Dev-only CLI checks (scripts/) print to stdout by design.
+    - scripts/**
 include: package:flutter_lints/flutter.yaml
 
 linter:
