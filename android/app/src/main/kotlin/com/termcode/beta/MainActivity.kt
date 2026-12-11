@@ -225,24 +225,13 @@ class TermKeepAliveService : Service() {
                 Notification.Builder(this)
             }
         val held = WakelockHolder.isHeld
-        // Resource IDs are resolved at RUNTIME, not through the generated
-        // R class: some CI runners fail to expose the app's R symbols to
-        // the Kotlin compile step (Unresolved reference 'R'). getIdentifier
-        // works everywhere; every lookup also has a hardcoded fallback.
-        val smallIcon = resId("ic_stat_terminal", "drawable")
-            .takeIf { it != 0 }
-            ?: applicationInfo.icon // the launcher icon — never a "download" glyph
-        fun label(name: String, fallback: String): String {
-            val id = resId(name, "string")
-            return if (id != 0) getString(id) else fallback
-        }
         return builder
             .setContentTitle("TermCode terminal")
             .setContentText(
                 if (held) "Terminal running · wakelock held (CPU stays awake)"
                 else "Terminal running — background work keeps the shells alive.",
             )
-            .setSmallIcon(smallIcon)
+            .setSmallIcon(R.drawable.ic_stat_terminal)
             .setContentIntent(contentIntent())
             .setOngoing(true) // not swipe-dismissable while terminals run
             .setOnlyAlertOnce(true)
@@ -250,26 +239,22 @@ class TermKeepAliveService : Service() {
             .addAction(
                 Notification.Action.Builder(
                     null,
-                    label("term_action_exit", "Exit"),
+                    getString(R.string.term_action_exit),
                     pendingAction(ID_ACTION_EXIT, ACTION_EXIT),
                 ).build(),
             )
             .addAction(
                 Notification.Action.Builder(
                     null,
-                    if (held)
-                        label("term_action_wakelock_release", "Release wakelock")
-                    else
-                        label("term_action_wakelock_acquire", "Acquire wakelock"),
+                    getString(
+                        if (held) R.string.term_action_wakelock_release
+                        else R.string.term_action_wakelock_acquire,
+                    ),
                     pendingAction(ID_ACTION_WAKELOCK, ACTION_WAKELOCK),
                 ).build(),
             )
             .build()
     }
-
-    /// Runtime resource lookup (0 when missing — callers fall back).
-    private fun resId(name: String, type: String): Int =
-        resources.getIdentifier(name, type, packageName)
 
     private fun startForegroundCompat() {
         val notification = buildNotification()
