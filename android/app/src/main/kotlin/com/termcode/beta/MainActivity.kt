@@ -3,11 +3,14 @@ package com.termcode.beta
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -35,11 +38,15 @@ class MainActivity : FlutterActivity() {
 
         // Foreground keep-alive: while a terminal session is open the app
         // process — and with it every proot shell — survives the app going
-        // to the background or being swiped away by accident.
+        // to the background or being swiped away by accident. The Dart side
+        // owns the service's lifetime. The notification carries Exit and
+        // Acquire wakelock actions, and the service forwards them to Dart
+        // (see TermEvents) so the Flutter side can react even in background.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "termcode/keepalive")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "start" -> {
+                        TermEvents.attach(flutterEngine.dartExecutor.binaryMessenger)
                         TermKeepAliveService.start(this)
                         result.success(true)
                     }
@@ -47,30 +54,156 @@ class MainActivity : FlutterActivity() {
                         TermKeepAliveService.stop(this)
                         result.success(true)
                     }
+                    "exit" -> {
+                        // "Exit" from the settings/terminal UI: shut the
+                        // service down and let Dart clean up the sessions.
+                        TermKeepAliveService.stop(this)
+                        result.success(true)
+                    }
                     "isRunning" -> result.success(TermKeepAliveService.isRunning)
+                    "wakelock" -> {
+                        val on = call.arguments as? Boolean ?: false
+                        WakelockHolder.set(on, this)
+                        TermKeepAliveService.refreshNotification()
+                        result.success(WakelockHolder.isHeld)
+                    }
+                    "isWakelockHeld" -> result.success(WakelockHolder.isHeld)
                     else -> result.notImplemented()
                 }
             }
+
+        // Attaching here too: after a process restart (system killed us),
+        // Dart's first question — isRunning? — can only be answered if the
+        // event channel exists. The engine that owns the messenger outlives
+        // this handler registration.
+        TermEvents.attach(flutterEngine.dartExecutor.binaryMessenger)
     }
+}
+
+/// The channel the SERVICE talks back to Dart on ("the user tapped Exit /
+/// Wakelock in the notification"). Registered from MainActivity so the
+/// messenger belongs to the live engine; the service calls [notify] when
+/// an action arrives — also while the app is backgrounded.
+object TermEvents {
+    private var channel: MethodChannel? = null
+
+    fun attach(messenger: io.flutter.plugin.common.BinaryMessenger) {
+        channel = MethodChannel(messenger, "termcode/keepalive/events")
+    }
+
+    fun notify(method: String) {
+        // ui thread: the service runs on the main thread already, and
+        // MethodChannel calls must not race engine teardown
+        val c = channel ?: return
+        try {
+            c.invokeMethod(method, null)
+        } catch (_: Exception) {
+            // engine gone (process dying): nothing to tell
+        }
+    }
+}
+
+/// A real PARTIAL_WAKE_LOCK: while held, the CPU keeps running with the
+/// screen off, so a build, an apt upgrade or a git clone in the terminal
+/// keeps making progress. Acquired only on the user's request, released on
+/// Exit/service stop so nothing leaks across sessions.
+object WakelockHolder {
+    private var lock: PowerManager.WakeLock? = null
+
+    fun set(on: Boolean, context: Context) {
+        synchronized(this) {
+            val current = lock
+            if (on) {
+                if (current?.isHeld == true) return
+                val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+                val new = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "termcode:terminal")
+                new.setReferenceCounted(false)
+                new.acquire()
+                lock = new
+            } else {
+                current?.let { if (it.isHeld) it.release() }
+                lock = null
+            }
+        }
+    }
+
+    val isHeld: Boolean
+        get() = synchronized(this) { lock?.isHeld == true }
 }
 
 /**
  * A tiny started foreground service: a quiet "terminal running" notification
  * is all Android needs to keep the app process alive. It never stops itself
  * on task removal — the Dart side owns its lifetime — so a stray swipe in
- * the recents screen does not kill the terminals.
+ * the recents screen does not kill the terminals. The notification shows the
+ * app's own terminal icon (never a system "download" glyph), cannot be
+ * dismissed while the terminals run, and carries Exit / Acquire wakelock
+ * actions that are forwarded to Dart.
  */
 class TermKeepAliveService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTIFICATION_ID, buildNotification())
-        return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_EXIT -> {
+                // the user tapped Exit: stop foreground + service first
+                // (the notification goes away), then tell Dart to close
+                // every session. The wakelock dies with the service.
+                @Suppress("DEPRECATION")
+                stopForeground(true) // STOP_FOREGROUND_REMOVE, pre-24 safe
+                stopSelf()
+                TermEvents.notify("onExit")
+                return START_NOT_STICKY
+            }
+            ACTION_WAKELOCK -> {
+                // toggles: the action's label always shows the NEXT state
+                val now = !WakelockHolder.isHeld
+                WakelockHolder.set(now, this)
+                refreshNotification()
+                TermEvents.notify(if (now) "onWakelockAcquired" else "onWakelockReleased")
+                return START_STICKY
+            }
+        }
+        // a normal start (or the system restarting us after a kill): the
+        // Dart side decides the lifetime; STICKY keeps the process alive
+        startForegroundCompat()
+        return START_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Deliberately do NOT stop: the whole point is surviving the swipe.
         super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        instance = null
+        // the service is only destroyed when Dart asked for it (or Exit);
+        // either way the wakelock has no business outliving it
+        WakelockHolder.set(false, this)
+    }
+
+    private fun contentIntent(): PendingIntent {
+        val intent = packageManager.getLaunchIntentForPackage(packageName)
+            ?: Intent(this, MainActivity::class.java)
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(
+            this, 0, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun pendingAction(id: Int, actionName: String): PendingIntent {
+        val intent = Intent(this, TermKeepAliveService::class.java).apply { action = actionName }
+        return PendingIntent.getService(
+            this, id, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun buildNotification(): Notification {
@@ -81,9 +214,7 @@ class TermKeepAliveService : Service() {
                     CHANNEL_ID,
                     "Terminal",
                     NotificationManager.IMPORTANCE_LOW,
-                ).apply {
-                    setShowBadge(false)
-                }
+                ).apply { setShowBadge(false) },
             )
         }
         val builder =
@@ -93,17 +224,74 @@ class TermKeepAliveService : Service() {
                 @Suppress("DEPRECATION")
                 Notification.Builder(this)
             }
+        val held = WakelockHolder.isHeld
+        // Resource IDs are resolved at RUNTIME, not through the generated
+        // R class: some CI runners fail to expose the app's R symbols to
+        // the Kotlin compile step (Unresolved reference 'R'). getIdentifier
+        // works everywhere; every lookup also has a hardcoded fallback.
+        val smallIcon = resId("ic_stat_terminal", "drawable")
+            .takeIf { it != 0 }
+            ?: applicationInfo.icon // the launcher icon — never a "download" glyph
+        fun label(name: String, fallback: String): String {
+            val id = resId(name, "string")
+            return if (id != 0) getString(id) else fallback
+        }
         return builder
             .setContentTitle("TermCode terminal")
-            .setContentText("A terminal session is running.")
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setOngoing(true)
+            .setContentText(
+                if (held) "Terminal running · wakelock held (CPU stays awake)"
+                else "Terminal running — background work keeps the shells alive.",
+            )
+            .setSmallIcon(smallIcon)
+            .setContentIntent(contentIntent())
+            .setOngoing(true) // not swipe-dismissable while terminals run
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .addAction(
+                Notification.Action.Builder(
+                    null,
+                    label("term_action_exit", "Exit"),
+                    pendingAction(ID_ACTION_EXIT, ACTION_EXIT),
+                ).build(),
+            )
+            .addAction(
+                Notification.Action.Builder(
+                    null,
+                    if (held)
+                        label("term_action_wakelock_release", "Release wakelock")
+                    else
+                        label("term_action_wakelock_acquire", "Acquire wakelock"),
+                    pendingAction(ID_ACTION_WAKELOCK, ACTION_WAKELOCK),
+                ).build(),
+            )
             .build()
+    }
+
+    /// Runtime resource lookup (0 when missing — callers fall back).
+    private fun resId(name: String, type: String): Int =
+        resources.getIdentifier(name, type, packageName)
+
+    private fun startForegroundCompat() {
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(
+                NOTIFICATION_ID, notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MANIFEST,
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
     }
 
     companion object {
         private const val CHANNEL_ID = "termcode_keepalive"
         private const val NOTIFICATION_ID = 42
+        private const val ACTION_EXIT = "com.termcode.beta.EXIT"
+        private const val ACTION_WAKELOCK = "com.termcode.beta.WAKELOCK"
+        private const val ID_ACTION_EXIT = 10
+        private const val ID_ACTION_WAKELOCK = 11
+
+        @Volatile private var instance: TermKeepAliveService? = null
 
         var isRunning = false
             private set
@@ -121,6 +309,12 @@ class TermKeepAliveService : Service() {
         fun stop(context: Context) {
             isRunning = false
             context.stopService(Intent(context, TermKeepAliveService::class.java))
+        }
+
+        /// Re-emit the notification with the current wakelock state (new
+        /// action label). Only meaningful while the service is foreground.
+        fun refreshNotification() {
+            instance?.startForegroundCompat()
         }
     }
 }
