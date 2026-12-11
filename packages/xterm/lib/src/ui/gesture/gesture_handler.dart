@@ -177,9 +177,13 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
   void onDragStart(DragStartDetails details) {
     _lastDragStartDetails = details;
 
+    // Touch drags select characters (like a text editor: the selection
+    // starts exactly where the finger goes down and extends per cell),
+    // long-press keeps the word-selection shortcut. Only a real mouse
+    // drags words — the classic terminal convention.
     details.kind == PointerDeviceKind.mouse
-        ? renderTerminal.selectCharacters(details.localPosition)
-        : renderTerminal.selectWord(details.localPosition);
+        ? renderTerminal.selectWord(details.localPosition)
+        : renderTerminal.selectCharacters(details.localPosition);
   }
 
   void onDragUpdate(DragUpdateDetails details) {

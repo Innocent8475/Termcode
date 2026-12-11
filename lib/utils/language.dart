@@ -73,11 +73,19 @@ Lang langForExt(String ext) {
     case 'ts':
     case 'tsx':
       return Lang('TypeScript', 'typescript', mode: langTypescript);
+    case 'vue':
+      // a Vue single-file component: the template is XML, and re_highlight's
+      // xml grammar already highlights the <script>/<style> bodies with
+      // their own sub-grammars (javascript/css) the highlight.js way
+      return Lang('Vue', 'xml', mode: langXml, comment: '');
+    case 'astro':
+      return Lang('Astro', 'xml', mode: langXml, comment: '');
+    case 'svelte':
+      return Lang('Svelte', 'xml', mode: langXml, comment: '');
     case 'html':
     case 'htm':
     case 'xml':
     case 'svg':
-    case 'vue':
       return Lang('HTML', 'xml', mode: langXml, comment: '');
     case 'css':
       return Lang('CSS', 'css', mode: langCss, comment: '');
@@ -380,6 +388,64 @@ const _jsWords = [
   'push',
   'includes',
   'length',
+  // Node.js
+  'Buffer',
+  '__dirname',
+  '__filename',
+  'global',
+  'path',
+  'fs',
+  'http',
+  'https',
+  'url',
+  'events',
+  'stream',
+  'express',
+  'app',
+  'router',
+  'middleware',
+  'next',
+  'res',
+  'req',
+  // React / JSX
+  'React',
+  'Component',
+  'Fragment',
+  'useState',
+  'useEffect',
+  'useRef',
+  'useMemo',
+  'useCallback',
+  'useContext',
+  'useReducer',
+  'props',
+  'state',
+  'render',
+  'key',
+  'children',
+  'createElement',
+  'createRoot',
+  'StrictMode',
+  'contextType',
+  'propTypes',
+  'defaultProps',
+  'displayName',
+  // Vue
+  'Vue',
+  'ref',
+  'computed',
+  'reactive',
+  'watch',
+  'provide',
+  'inject',
+  'defineProps',
+  'defineEmits',
+  'setup',
+  'emit',
+  'emits',
+  'slots',
+  'template',
+  'script',
 ];
 
 const _tsExtra = [
@@ -811,6 +877,84 @@ Map<String, List<CodePrompt>> relatedFor(Lang lang) {
         'Array': _members(['isArray', 'from', 'of']),
         'Promise': _members(['all', 'race', 'resolve', 'reject', 'allSettled']),
         'process': _members(['argv', 'env', 'exit', 'cwd', 'stdout']),
+        // Node.js: the core module surface after require('…')
+        'fs': _members([
+          'readFile',
+          'writeFile',
+          'readdir',
+          'stat',
+          'mkdir',
+          'unlink',
+          'createReadStream',
+          'createWriteStream',
+          'promises',
+        ]),
+        'path': _members([
+          'join',
+          'resolve',
+          'dirname',
+          'basename',
+          'extname',
+          'sep',
+        ]),
+        'http': _members(['createServer', 'get', 'request', 'STATUS_CODES']),
+        'express': _members([
+          'listen',
+          'get',
+          'post',
+          'put',
+          'delete',
+          'use',
+          'static',
+          'json',
+          'urlencoded',
+        ]),
+        'res': _members([
+          'send',
+          'json',
+          'status',
+          'end',
+          'sendFile',
+          'redirect',
+          'setHeader',
+        ]),
+        'req': _members([
+          'params',
+          'query',
+          'body',
+          'headers',
+          'url',
+          'method',
+        ]),
+        'Buffer': _members(['from', 'alloc', 'concat', 'isBuffer']),
+        // React hooks + component surface after `React.` / `use…`
+        'React': _members([
+          'useState',
+          'useEffect',
+          'useContext',
+          'useReducer',
+          'useCallback',
+          'useMemo',
+          'useRef',
+          'createContext',
+          'createElement',
+          'Fragment',
+          'StrictMode',
+          'memo',
+          'lazy',
+        ]),
+        'Vue': _members([
+          'ref',
+          'reactive',
+          'computed',
+          'watch',
+          'watchEffect',
+          'provide',
+          'inject',
+          'defineComponent',
+          'createApp',
+          'nextTick',
+        ]),
       };
     case 'python':
       return {
@@ -907,6 +1051,41 @@ List<(String, String)> snippetsFor(Lang lang) {
         ),
         ('for of', 'for (const item of items) {\n  \n}'),
         ('log', 'console.log();'),
+        // React function component + hooks
+        (
+          'rfc',
+          'function Component(props) {\n  return (\n    <div>\n      \n    </div>\n  );\n}\n\nexport default Component;\n',
+        ),
+        ('useState', "const [state, setState] = useState(null);\n"),
+        ('useEffect', 'useEffect(() => {\n  \n}, []);\n'),
+        (
+          'didMount',
+          'useEffect(() => {\n  \n  return () => {\n    \n  };\n}, []);\n',
+        ),
+        // Vue 3 composition API
+        (
+          'vsetup',
+          '<script setup>\nimport { ref } from \'vue\';\n\nconst msg = ref(\'Hello\');\n</script>\n\n<template>\n  <div>{{ msg }}</div>\n</template>\n',
+        ),
+        ('vref', "const name = ref('value');\n"),
+        ('vcomputed', 'const name = computed(() => {\n  return ;\n});\n'),
+        // Node.js
+        (
+          'nhttp',
+          "const http = require('http');\n\nhttp\n  .createServer((req, res) => {\n    res.writeHead(200, { 'Content-Type': 'text/plain' });\n    res.end('Hello');\n  })\n  .listen(3000);\n",
+        ),
+        (
+          'nexpress',
+          "const express = require('express');\nconst app = express();\n\napp.get('/', (req, res) => {\n  res.send('Hello');\n});\n\napp.listen(3000);\n",
+        ),
+        (
+          'nreadfile',
+          "fs.readFile(path, 'utf8', (err, data) => {\n  if (err) throw err;\n  console.log(data);\n});\n",
+        ),
+        (
+          'nreadfileasync',
+          "const data = await fs.promises.readFile(path, 'utf8');\n",
+        ),
       ];
     case 'css':
     case 'scss':

@@ -11,6 +11,14 @@
     <!-- Keeps the app process (and every proot terminal session in it) alive
          while a terminal is open and the app is backgrounded or swiped away. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- "Acquire wakelock" on the terminal notification: a PARTIAL_WAKE_LOCK
+         keeps the CPU (and the running shell commands) going with the screen
+         off. Normal permission — granted at install, no runtime prompt. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- POST_NOTIFICATIONS makes the keep-alive notification visible on
+         Android 13+ instead of silently dropped (the service still runs
+         either way; this only affects seeing/using its actions). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="TermCode"
         android:name="${applicationName}"

@@ -1,13 +1,67 @@
 # TermCode — Changelog
 
-Everything done on top of the v6 project, newest first: **v12** (Ubuntu
-24.04.5 Noble, /home/dev, fresh-install architecture), **v11.2** (root
-login, plain apt, new screenshots), **v11.1** (sudo, groups, SFTP,
-terminal close, themes & fonts), **v11** (normal
-user, file manager from /, tab & find popups), **v10** (terminal as the
-only placement, ⋮ menu), **v9** (open-source release build), **v8.1**
-(file manager, terminal as a tab, eruda console), **v8** (review pass),
-**v7.1** (fixes & features), **v7.0** (Ubuntu terminal container).
+Everything done on top of the v6 project, newest first — each entry carries
+its app version: **v13 / 0.9.0** (terminal UX, notification, VS Code-style
+editor features), **v12 / 0.8.0** (Ubuntu 24.04.5 Noble, /home/dev,
+fresh-install architecture), **v11.2 / 0.7.2** (root login, plain apt),
+**v11.1 / 0.7.1** (groups, SFTP, terminal close, themes & fonts),
+**v11 / 0.7.0** (normal user, file manager from /), **v10 / 0.6.0**
+(terminal placement, ⋮ menu), **v9 / 0.5.0** (open-source release build),
+**v8.1 / 0.4.1** (file manager, eruda), **v8 / 0.4.0** (review pass),
+**v7.1 / 0.3.1**, **v7.0 / 0.3.0** (Ubuntu terminal container).
+
+---
+
+## v13 — Terminal & editor polish (0.9.0)
+
+### Terminal
+- **Plain prompt:** `root@ubuntu:~$` — the red coloring and the `1, 2, 3…`
+  command counter are gone. The prompt now reads exactly like a stock
+  Ubuntu root shell.
+- **New welcome message** with the full get-started guide (apt update,
+  tools, languages, search, remove, ~/storage/downloads).
+- **Fixed text selection:** dragging now selects characters precisely
+  where the finger goes — the same behavior as the editor tabs (long-press
+  still selects a word). A new Select action clears the old selection to
+  start a fresh one.
+- **The extra-keys row (Ctrl / Tab / arrows…) has a solid background** —
+  terminal content no longer scrolls visibly behind it.
+
+### Terminal notification & background service
+- **Actions on the running notification: Exit** (closes every session and
+  the service) and **Acquire wakelock** — a real `PARTIAL_WAKE_LOCK`, so
+  apt upgrades, builds and git clones keep running with the screen off.
+  The label toggles to Release wakelock while held.
+- **The notification icon is the app's own terminal glyph** — the old
+  Android "download" system icon is gone.
+- **The notification cannot be dismissed** while terminals run (`ongoing`
+  + foreground service), and the service survives task removals — an
+  accidental swipe of the notification or the app does not kill the
+  shells; reopening the app brings back the sessions.
+
+### Editor, VS Code style
+- **Color decorators:** every color value in code — `#FF5733`,
+  `rgb(255, 87, 51)`, `hsl(11, 100%, 60%)` and the 147 CSS named colors —
+  gets a colored swatch rendered directly beside it.
+- **JavaScript ecosystem support:** React/JSX and Vue keywords and members
+  in autocomplete (hooks, `ref`/`computed`/`defineProps`, express `req`/
+  `res`, `fs`/`path`/`http`), snippets for React components, Vue 3
+  `<script setup>`, Node HTTP/express/file APIs, and `.vue` / `.astro` /
+  `.svelte` file recognition.
+
+### Files & navigation
+- **The file manager remembers the last browsed folder** — reopening it
+  returns to that directory (per source: internal, Ubuntu, FTP).
+- **"Open in Terminal" now closes the file browser page** — the terminal
+  replaces it instead of lingering underneath.
+- **Preview browser: the URL is editable** — tapping the title opens the
+  sheet, where the current URL can be edited and navigated to.
+- **Find & replace popup: 2×2 button grid** — Find | Next on the first
+  row, Replace | Replace all on the second.
+
+### About page
+- **Settings → About → Changelog:** a dedicated page now renders this
+  changelog (shipped as an asset) with proper Markdown formatting.
 
 ---
 

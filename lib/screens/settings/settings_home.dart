@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1095,6 +1096,8 @@ class _GitKeyPageState extends State<_GitKeyPage> {
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
+  static const version = '0.9.0';
+
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
@@ -1107,7 +1110,13 @@ class AboutPage extends StatelessWidget {
             const SInfo(
               icon: IconsaxPlusBroken.info_circle,
               title: 'Version',
-              value: '0.8.0',
+              value: version,
+            ),
+            SRow(
+              icon: IconsaxPlusBroken.document_text,
+              title: 'Changelog',
+              subtitle: 'What changed in this and previous versions',
+              onTap: () => pushPage(context, const ChangelogPage()),
             ),
             SInfo(
               icon: IconsaxPlusBroken.text,
@@ -1358,4 +1367,199 @@ class EditorFontPage extends StatelessWidget {
       ],
     );
   }
+}
+
+// ---------------------------------------------------------------- changelog
+
+/// Renders the shipped `assets/changelog.md` — the same file as the repo's
+/// CHANGELOG.md — with the app's own typography. A small purpose-built
+/// Markdown renderer (headings, lists, bold, inline code) instead of a
+/// webview: the changelog needs nothing fancier and this stays instant.
+class ChangelogPage extends StatefulWidget {
+  const ChangelogPage({super.key});
+
+  @override
+  State<ChangelogPage> createState() => _ChangelogPageState();
+}
+
+class _ChangelogPageState extends State<ChangelogPage> {
+  String? _md;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    rootBundle
+        .loadString('assets/changelog.md')
+        .then((text) {
+          if (mounted) setState(() => _md = text);
+        })
+        .catchError((e) {
+          if (mounted) setState(() => _error = '$e');
+        });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return SettingsScaffold(
+      title: 'Changelog',
+      children: _md == null
+          ? [
+              Padding(
+                padding: const EdgeInsets.only(top: 20),
+                child: Text(
+                  _error ?? 'Loading…',
+                  style: AppText.small.copyWith(color: c.muted),
+                ),
+              ),
+            ]
+          : renderChangelogMarkdown(context, _md!),
+    );
+  }
+}
+
+/// Renders the changelog's Markdown subset: `#`-`###` headings, paragraphs,
+/// `-` bullets, numbered lists, `**bold**`, `` `code` `` and `---` rules.
+List<Widget> renderChangelogMarkdown(BuildContext context, String md) {
+  final c = context.c;
+  final out = <Widget>[];
+  final lines = md.split('\n');
+  final para = <String>[];
+
+  void flush() {
+    if (para.isEmpty) return;
+    out.add(
+      Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 4),
+        child: _mdInline(
+          context,
+          para.join(' ').trim(),
+          AppText.bodyMedium.copyWith(color: c.ink, height: 1.45),
+        ),
+      ),
+    );
+    para.clear();
+  }
+
+  for (var i = 0; i < lines.length; i++) {
+    final raw = lines[i];
+    final line = raw.trimRight();
+    if (line.trim().isEmpty) {
+      flush();
+      continue;
+    }
+    if (line.startsWith('### ')) {
+      flush();
+      out.add(_mdHeading(context, line.substring(4), AppText.pageTitle, 26));
+    } else if (line.startsWith('## ')) {
+      flush();
+      out.add(_mdHeading(context, line.substring(3), AppText.pageTitle, 22));
+    } else if (line.startsWith('# ')) {
+      flush();
+      out.add(_mdHeading(context, line.substring(2), AppText.headerTitle, 16));
+    } else if (line.startsWith('---')) {
+      flush();
+      out.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 18, bottom: 12),
+          child: Divider(height: 1, color: c.divider),
+        ),
+      );
+    } else if (line.startsWith('- ') || RegExp(r'^\d+\. ').hasMatch(line)) {
+      flush();
+      final ordered = RegExp(r'^(\d+)\. ').firstMatch(line);
+      final indent = line.startsWith('  - ') || line.startsWith('    - ');
+      final text = line.replaceFirst(RegExp(r'^(\s*)(-|\d+\.)\s+'), '').trim();
+      out.add(
+        Padding(
+          padding: EdgeInsets.only(top: 5, left: indent ? 34 : 18, right: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  ordered != null ? '${ordered.group(1)}.' : '•',
+                  style: AppText.bodyMedium.copyWith(color: c.muted),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _mdInline(
+                  context,
+                  text,
+                  AppText.bodyMedium.copyWith(color: c.ink, height: 1.45),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    } else {
+      para.add(line.trim());
+    }
+  }
+  flush();
+  return out;
+}
+
+Widget _mdHeading(
+  BuildContext context,
+  String text,
+  TextStyle base,
+  double top,
+) {
+  final c = context.c;
+  return Padding(
+    padding: EdgeInsets.only(top: top, bottom: 4),
+    child: _mdInline(
+      context,
+      text,
+      base.copyWith(color: c.ink, fontWeight: FontWeight.w600),
+    ),
+  );
+}
+
+/// One line of markdown with `**bold**` and `` `code` `` inline styles.
+Widget _mdInline(BuildContext context, String text, TextStyle style) {
+  final c = context.c;
+  final spans = <TextSpan>[];
+  final re = RegExp(r'\*\*(.+?)\*\*|`([^`]+)`');
+  var last = 0;
+  for (final m in re.allMatches(text)) {
+    if (m.start > last) {
+      spans.add(TextSpan(text: text.substring(last, m.start)));
+    }
+    final bold = m.group(1);
+    final code = m.group(2);
+    if (bold != null) {
+      spans.add(
+        TextSpan(
+          text: bold,
+          style: style.copyWith(fontWeight: FontWeight.w700),
+        ),
+      );
+    } else if (code != null) {
+      spans.add(
+        TextSpan(
+          text: code,
+          style: style.copyWith(
+            fontFamily: AppText.mono,
+            fontSize: (style.fontSize ?? 14) - 1,
+            color: c.ink,
+            backgroundColor: c.neutral,
+          ),
+        ),
+      );
+    }
+    last = m.end;
+  }
+  if (last < text.length) {
+    spans.add(TextSpan(text: text.substring(last)));
+  }
+  return RichText(
+    text: TextSpan(style: style, children: spans),
+    softWrap: true,
+  );
 }

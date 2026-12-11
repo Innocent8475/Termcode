@@ -570,14 +570,15 @@ class UbuntuService extends ChangeNotifier {
   // ------------------------------------------------------ the login account
 
   /// The prompt + aliases every interactive root shell gets. The prompt is
-  /// the classic red root prompt — a desktop convention that says "handle
-  /// with care", and here it is also simply true: PRoot cannot host real
-  /// privilege separation (no setuid binaries), so the login shell is root
-  /// and `apt install …` works without any wrapper.
+  /// plain `root@ubuntu:~$` — no command counter, no colors: exactly what
+  /// a stock Ubuntu shell shows for root (with ~ for the home directory),
+  /// and PRoot cannot host real privilege separation (no setuid binaries),
+  /// so the login shell is root and `apt install …` works without any
+  /// wrapper.
   static const rootBashrc = r'''
 # TermCode Ubuntu prompt (root)
 case "$-" in *i*)
-  PS1='\[\e[1;31m\]\u@ubuntu\[\e[0m\]:\[\e[1;34m\]\w\[\e[0m\]\# '
+  PS1='\u@ubuntu:\w\$ '
   alias ll='ls -alF'
   alias la='ls -A'
   alias l='ls -CF'
@@ -915,23 +916,28 @@ case "$-" in *i*)
   }
 
   /// The welcome text shown once per terminal session.
+  /// The welcome text shown once per terminal session — plain lines in the
+  /// user's specified wording and layout, with a bold header and dim/colored
+  /// accents that keep it readable on the terminal background.
   String get welcome {
-    const b = '\x1b[1;32m', d = '\x1b[1;34m', r = '\x1b[0m', m = '\x1b[2m';
+    const b = '\x1b[1m', d = '\x1b[1;34m', r = '\x1b[0m', m = '\x1b[2m';
     return '${b}Welcome to Ubuntu $ubuntuVersion LTS in TermCode!$r\r\n'
-        '${m}Noble Numbat on PRoot, logged in as root — apt just works.$r\r\n'
+        'You are logged in as root — apt just works.\r\n'
         '\r\n'
-        'Your phone storage: $d~/storage$r (Termux-style), also $d/sdcard$r\r\n'
-        'and $d/storage/emulated/0$r. The editor and this terminal use the\r\n'
+        'Your phone storage: $d~/storage$r also $d/sdcard$r\r\n'
+        'The editor and this terminal use the\r\n'
         'same files — drop scripts in $d~/bin$r to run them from anywhere.\r\n'
         '\r\n'
         'Get started:\r\n'
         '\r\n'
-        ' $m-$r First run:  ${d}apt update$r\r\n'
-        ' $m-$r Tools:      ${d}apt install git nano curl$r\r\n'
-        ' $m-$r Languages:  ${d}apt install python3 nodejs npm build-essential$r\r\n'
-        ' $m-$r Search:     ${d}apt search <query>$r\r\n'
-        ' $m-$r Remove:     ${d}apt remove <package>$r\r\n'
-        ' $m-$r Your files: ${d}cd ~/storage/downloads$r\r\n'
+        'First run:  ${d}apt update$r\r\n'
+        'Tools:      ${d}apt install git nano curl$r\r\n'
+        'Languages:  ${d}apt install python3 nodejs$r\r\n'
+        'Search:     ${d}apt search <query>$r\r\n'
+        'Remove:     ${d}apt remove <package>$r\r\n'
+        'Your files: ${d}cd ~/storage/downloads$r\r\n'
+        '\r\n'
+        "${m}root@ubuntu:~\$$r\r\n"
         '\r\n';
   }
 

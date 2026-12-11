@@ -64,10 +64,43 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
   void initState() {
     super.initState();
     _showHidden = AppScope.read(context).settings.b('showHidden');
+    // The file manager remembers where the user last browsed and reopens
+    // right there — only in manager mode; the file/folder pickers always
+    // start at the places list (their job is choosing, not returning).
+    if (widget.mode == BrowseMode.manager) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _restoreLastDir());
+    }
+  }
+
+  /// Re-enters the source + folder the user last visited in the manager.
+  Future<void> _restoreLastDir() async {
+    if (!mounted) return;
+    final app = AppScope.read(context);
+    final id = app.settings.s('fmLastSource');
+    if (id.isEmpty) return;
+    final path = app.settings.s('fmLastPath');
+    for (final s in app.sources) {
+      if (s.id != id) continue;
+      // a not-yet-installed Ubuntu must not auto-open into a toast
+      if (s.kind == SourceKind.ubuntu && !app.ubuntu.ready) return;
+      await _enter(s, path: path.isEmpty ? null : path);
+      return;
+    }
+  }
+
+  /// Persists the manager's current position (source + folder), so the
+  /// next visit reopens exactly here.
+  void _rememberDir() {
+    if (!_manager) return;
+    final app = AppScope.read(context);
+    final s = _source;
+    app.setSetting('fmLastSource', s?.id ?? '');
+    app.setSetting('fmLastPath', s == null ? '' : _path);
   }
 
   @override
   void dispose() {
+    _rememberDir();
     _searchCtl.dispose();
     super.dispose();
   }
@@ -129,6 +162,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
       _needPermission = false;
       _error = null;
     });
+    _rememberDir();
     if (s.kind == SourceKind.internal && !await StoragePermission.granted()) {
       if (mounted) setState(() => _needPermission = true);
       return;
@@ -176,6 +210,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
     _path = p;
     _searchCtl.clear();
     _query = '';
+    _rememberDir();
     _load();
   }
 
@@ -189,6 +224,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
         _selected.clear();
         _searchOpen = false;
       });
+      _rememberDir(); // back at the places list: nothing to reopen
     } else {
       _go(dirName(_path));
     }
@@ -326,6 +362,9 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                     subtitle: 'Ubuntu shell in this folder',
                     onTap: () {
                       Navigator.pop(ctx);
+                      // close the browser page too: the terminal replaces
+                      // it, it must not linger underneath
+                      Navigator.of(context).pop();
                       openTerminalFlow(context, cwd: _path);
                     },
                   ),
@@ -445,7 +484,11 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                 icon: IconsaxPlusBroken.command_square,
                 label: 'Open in Terminal',
                 subtitle: 'Ubuntu shell in this folder',
-                onTap: () => run(() => openTerminalFlow(context, cwd: e.path)),
+                // the browser page closes; the terminal takes over
+                onTap: () => run(() {
+                  Navigator.of(context).pop();
+                  openTerminalFlow(context, cwd: e.path);
+                }),
               ),
             if (_manager && !e.isDir)
               SheetItem(

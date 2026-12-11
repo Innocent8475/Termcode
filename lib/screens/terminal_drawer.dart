@@ -211,6 +211,11 @@ class _SelectionToolbar extends StatelessWidget {
                   final d = await Clipboard.getData(Clipboard.kTextPlain);
                   if (d?.text != null) s.terminal.paste(d!.text!);
                 }),
+                // Select: clears the old selection so the next touch-drag
+                // starts a fresh one exactly where the finger lands (same
+                // gesture the editor uses — drag selects characters,
+                // long-press selects a word).
+                btn(IconsaxPlusBroken.text, 'Select', s.clearSelection),
                 btn(IconsaxPlusBroken.menu_1, 'Select all', s.selectAll),
                 Container(
                   width: 1,
@@ -365,7 +370,10 @@ class _ExtraKeys extends StatelessWidget {
         Widget txt(String s) => key(Text(s), () => session.text(s), w: 34);
         return Container(
           height: 44,
+          // a solid surface, not just a top border: without a color the
+          // terminal visibly scrolls behind the keys and bleeds through
           decoration: BoxDecoration(
+            color: c.surface,
             border: Border(top: BorderSide(color: c.divider)),
           ),
           child: ListView(

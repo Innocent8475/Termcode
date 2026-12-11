@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Labels of the terminal keep-alive notification's action buttons. -->
+    <string name="term_action_exit">Exit</string>
+    <string name="term_action_wakelock_acquire">Acquire wakelock</string>
+    <string name="term_action_wakelock_release">Release wakelock</string>
+</resources>

@@ -59,18 +59,25 @@ void main() {
     expect(UbuntuService.instance.home, endsWith('rootfs/home/dev'));
   });
 
-  test('welcome text: Noble, root, plain apt, no sudo', () {
+  test('welcome text: version, root login, plain apt, no sudo', () {
     final w = UbuntuService.instance.welcome;
-    expect(w, contains('24.04.5'));
-    expect(w, contains('Noble'));
+    expect(w, contains('Welcome to Ubuntu 24.04.5 LTS in TermCode!'));
+    expect(w, contains('You are logged in as root — apt just works.'));
     expect(w, contains('apt update'));
+    expect(w, contains('apt install git nano curl'));
+    expect(w, contains('apt install python3 nodejs'));
+    expect(w, contains('apt search <query>'));
+    expect(w, contains('apt remove <package>'));
+    expect(w, contains('cd ~/storage/downloads'));
+    expect(w, contains(r'root@ubuntu:~$')); // the example prompt line
     expect(w, isNot(contains('sudo')));
   });
 
-  test('the root bashrc: red prompt, plain apt, PATH keeps ~/bin', () {
+  test('the root bashrc: plain root@ubuntu prompt, no numbering', () {
     final b = UbuntuService.rootBashrc;
-    expect(b, contains(r'\e[1;31m')); // the classic root warning color
-    expect(b, contains(r'\u@ubuntu'));
+    expect(b, contains(r"PS1='\u@ubuntu:\w\$ '")); // root@ubuntu:~$
+    expect(b, isNot(contains(r'\#'))); // no command counter (1, 2, 3…)
+    expect(b, isNot(contains(r'\e['))); // no colors in the prompt
     expect(b, contains("alias update='apt update && apt upgrade -y'"));
     expect(b, contains(r'"$HOME/bin:$PATH"'));
     expect(b, isNot(contains('sudo')));

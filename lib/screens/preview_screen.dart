@@ -130,7 +130,29 @@ class _PreviewScreenState extends State<PreviewScreen> {
       showToast(context, 'No browser app found for this link.');
   }
 
+  /// Navigates the WebView to [url]: keeps the http(s) scheme (or adds
+  /// https:// to a bare host), and the local server path stays reachable.
+  Future<void> _goUrl(String url) async {
+    final u = url.trim();
+    if (u.isEmpty) return;
+    var parsed = Uri.tryParse(u);
+    if (parsed == null || (!parsed.hasScheme && !u.startsWith('/'))) {
+      parsed = Uri.tryParse('https://$u');
+    }
+    if (parsed == null || !parsed.hasScheme) {
+      if (mounted) showToast(context, 'That is not a valid URL.');
+      return;
+    }
+    setState(() => _loading = true);
+    try {
+      await _web?.loadRequest(parsed);
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
   void _more() {
+    final urlCtl = TextEditingController(text: _url ?? '');
     showAppSheet<void>(
       context,
       builder: (ctx) {
@@ -142,6 +164,51 @@ class _PreviewScreenState extends State<PreviewScreen> {
         return SheetList(
           children: [
             const SheetLabel('Preview'),
+            // the current URL, editable: change it here, hit Go
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      height: 44,
+                      padding: const EdgeInsets.only(left: 14, right: 6),
+                      decoration: BoxDecoration(
+                        color: ctx.c.neutral,
+                        borderRadius: ctx.rad('input'),
+                      ),
+                      child: TextField(
+                        controller: urlCtl,
+                        cursorColor: ctx.c.ink,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        keyboardType: TextInputType.url,
+                        textInputAction: TextInputAction.go,
+                        style: AppText.input.copyWith(
+                          color: ctx.c.ink,
+                          fontSize: 15,
+                        ),
+                        onSubmitted: (u) => run(() => _goUrl(u)),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          border: InputBorder.none,
+                          hintText: 'https://…',
+                          hintStyle: AppText.input.copyWith(
+                            color: ctx.c.hint,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  AppButton(
+                    label: 'Go',
+                    onTap: () => run(() => _goUrl(urlCtl.text)),
+                  ),
+                ],
+              ),
+            ),
             SheetItem(
               icon: IconsaxPlusBroken.mobile,
               label: 'Phone layout',
@@ -199,7 +266,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
           ],
         );
       },
-    );
+    ).whenComplete(urlCtl.dispose);
   }
 
   @override

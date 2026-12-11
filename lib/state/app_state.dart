@@ -27,6 +27,7 @@ import '../terminal/term_session.dart';
 import '../terminal/ubuntu_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_theme.dart';
+import '../utils/color_swatch_span.dart';
 import '../utils/paths.dart';
 import 'settings.dart';
 
@@ -170,6 +171,9 @@ class AppState extends ChangeNotifier {
     // the process alive) the previous engine's shells are headless orphans:
     // clean them up once, here, before new sessions start.
     if (s.realStorage) TermKeepAlive.recoverAfterRestart();
+    // The notification's Exit action lands in TermKeepAlive.onExit: it must
+    // close every session (and with them the service) from the UI side too.
+    TermKeepAlive.onExit = s.closeAllTerminals;
     return s;
   }
 
@@ -565,9 +569,26 @@ class AppState extends ChangeNotifier {
         final text = await f.readText(path);
         final tab = EditorTab(
           path,
-          CodeLineEditingController.fromText(
-            text,
-            CodeLineOptions(indentSize: settings.i('tabSize')),
+          // The controller's spanBuilder renders the color decorators:
+          // a small swatch beside every #hex / rgb() / hsl() / named color
+          // value in the line (VS Code style). Code text stays untouched.
+          CodeLineEditingController(
+            codeLines: CodeLines.fromText(text),
+            options: CodeLineOptions(indentSize: settings.i('tabSize')),
+            spanBuilder:
+                ({
+                  required context,
+                  required index,
+                  required codeLine,
+                  required textSpan,
+                  required style,
+                }) => ColorSwatchSpanBuilder(style).build(
+                  context: context,
+                  index: index,
+                  codeLine: codeLine,
+                  textSpan: textSpan,
+                  style: style,
+                ),
           ),
           text,
         )..preview = preview;

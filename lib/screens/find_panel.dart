@@ -175,14 +175,27 @@ class FindReplaceDialog extends StatelessWidget {
               onSubmitted: (_) => find.replaceMatch(),
             ),
             const SizedBox(height: 14),
+            // the 2×2 grid the user asked for: Find | Next on the first
+            // row, Replace | Replace all on the second — two per row,
+            // aligned columns
             Row(
               children: [
                 action(
                   IconsaxPlusBroken.arrow_up_2,
-                  'Previous',
+                  'Find',
                   find.previousMatch,
                 ),
-                action(IconsaxPlusBroken.arrow_down_1, 'Next', find.nextMatch),
+                action(
+                  IconsaxPlusBroken.arrow_down_1,
+                  'Next',
+                  find.nextMatch,
+                  last: true,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
                 action(IconsaxPlusBroken.edit_2, 'Replace', find.replaceMatch),
                 action(
                   IconsaxPlusBroken.refresh,
