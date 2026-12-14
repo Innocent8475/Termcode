@@ -15,6 +15,11 @@ import 'package:xterm/src/ui/render.dart';
 /// selection when there is no room above it — the same placement rules a
 /// SelectableRegion uses on Android. The overlay never mutates the
 /// selection by itself; drags are forwarded through [onHandleDrag].
+///
+/// [renderTerminal] is a *lazy* lookup: the viewport's render object is
+/// resolved only when there is a selection to draw (after the terminal
+/// has mounted). Resolving it during the first build would hit the null
+/// assertion in TerminalViewState.renderTerminal and blank the view.
 class TerminalSelectionOverlay extends StatefulWidget {
   const TerminalSelectionOverlay({
     super.key,
@@ -25,8 +30,9 @@ class TerminalSelectionOverlay extends StatefulWidget {
     this.onHandleDrag,
   });
 
-  /// Maps cells to pixel offsets; also the paint surface we align to.
-  final RenderTerminal renderTerminal;
+  /// Resolves the viewport's [RenderTerminal] on demand. Never called
+  /// during the first build — see the class comment.
+  final RenderTerminal? Function() renderTerminal;
 
   /// Owns the selection; its notifications rebuild the overlay.
   final TerminalController controller;
@@ -86,11 +92,17 @@ class TerminalSelectionOverlayState
   @override
   Widget build(BuildContext context) {
     final selection = _selection;
+    // No selection (the normal case): draw nothing and, crucially, resolve
+    // no render objects — a first build with no selection must be inert.
     if (selection == null) return const SizedBox.shrink();
 
-    final cell = widget.renderTerminal.cellSize;
-    final from = widget.renderTerminal.getOffset(selection.begin);
-    final to = widget.renderTerminal.getOffset(selection.end);
+    // Resolve the viewport lazily, only once there is something to draw.
+    final renderTerminal = widget.renderTerminal();
+    if (renderTerminal == null) return const SizedBox.shrink();
+
+    final cell = renderTerminal.cellSize;
+    final from = renderTerminal.getOffset(selection.begin);
+    final to = renderTerminal.getOffset(selection.end);
 
     final isReversed = selection.end.isBefore(selection.begin);
     final start = isReversed ? to : from;
@@ -167,8 +179,12 @@ class TerminalSelectionOverlayState
         // finger has moved since the drag began.
         final fingerInOverlay =
             Offset(pinX, pinY) + details.localPosition;
+        final renderTerminal = widget.renderTerminal();
+        if (renderTerminal == null) return;
         widget.onHandleDrag?.call(
-          side, widget.renderTerminal.getCellOffset(fingerInOverlay));
+          side,
+          renderTerminal.getCellOffset(fingerInOverlay),
+        );
       },
       child: CustomPaint(
         size: Size.square(_handleRadius * 2),

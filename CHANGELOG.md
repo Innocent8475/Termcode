@@ -13,6 +13,17 @@ fresh-install architecture), **v11.2 / 0.7.2** (root login, plain apt),
 
 ---
 
+## v18.1 — White terminal fix (0.9.2)
+
+### Bug fix
+- **The terminal tab rendered blank/white** right after v18: the selection
+  overlay resolved the viewport's render object during the first build,
+  before the viewport was mounted, tripping the null assertion in
+  `TerminalViewState.renderTerminal` — the exception killed the whole
+  terminal subtree. The overlay now resolves the render object lazily,
+  only once a selection exists (long after mount). Guarded by a new
+  widget test that pumps the real TerminalView and fails on the old code.
+
 ## v18 — Native Android text selection (0.9.1)
 
 ### Terminal

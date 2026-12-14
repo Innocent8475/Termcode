@@ -313,13 +313,21 @@ class TerminalViewState extends State<TerminalView> {
     // Android-style selection UX: drag handles at both ends of the
     // selection and a floating Copy / Paste / Select all toolbar, layered
     // above the gesture handler so the handles receive their own drags.
+    // renderTerminal resolves through the viewport key, which only exists
+    // after mount — the overlay therefore receives a LAZY lookup and
+    // calls it only when a selection exists to draw. Resolving it here
+    // would hit the null assertion on the first build and blank the view.
     child = Stack(
       clipBehavior: Clip.none,
       children: [
         child,
         Positioned.fill(
           child: TerminalSelectionOverlay(
-            renderTerminal: renderTerminal,
+            renderTerminal: () {
+              final context = _viewportKey.currentContext;
+              if (context == null) return null;
+              return context.findRenderObject() as RenderTerminal?;
+            },
             controller: _controller,
             terminal: widget.terminal,
             onPaste: widget.readOnly ? null : (text) {
