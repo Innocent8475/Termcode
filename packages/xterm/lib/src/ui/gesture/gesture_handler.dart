@@ -177,19 +177,23 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
   void onDragStart(DragStartDetails details) {
     _lastDragStartDetails = details;
 
-    // Touch drags select characters (like a text editor: the selection
-    // starts exactly where the finger goes down and extends per cell),
-    // long-press keeps the word-selection shortcut. Only a real mouse
-    // drags words — the classic terminal convention.
-    details.kind == PointerDeviceKind.mouse
-        ? renderTerminal.selectWord(details.localPosition)
-        : renderTerminal.selectCharacters(details.localPosition);
+    // Touch no longer starts selections by dragging — that is not how any
+    // Android text surface behaves. Selections are started by long-press
+    // (word) or double-tap (word), extended by the still-pressed long
+    // press, and refined afterwards with the overlay's drag handles. A
+    // plain touch drag is just a scroll. A real mouse keeps the classic
+    // terminal convention: drag selects characters.
+    if (details.kind == PointerDeviceKind.mouse) {
+      renderTerminal.selectCharacters(details.localPosition);
+    }
   }
 
   void onDragUpdate(DragUpdateDetails details) {
-    renderTerminal.selectCharacters(
-      _lastDragStartDetails!.localPosition,
-      details.localPosition,
-    );
+    if (details.kind == PointerDeviceKind.mouse) {
+      renderTerminal.selectCharacters(
+        _lastDragStartDetails!.localPosition,
+        details.localPosition,
+      );
+    }
   }
 }

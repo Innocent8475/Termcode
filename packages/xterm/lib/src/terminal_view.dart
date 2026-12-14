@@ -15,6 +15,7 @@ import 'package:xterm/src/ui/keyboard_listener.dart';
 import 'package:xterm/src/ui/keyboard_visibility.dart';
 import 'package:xterm/src/ui/render.dart';
 import 'package:xterm/src/ui/scroll_handler.dart';
+import 'package:xterm/src/ui/selection_overlay.dart';
 import 'package:xterm/src/ui/shortcut/actions.dart';
 import 'package:xterm/src/ui/shortcut/shortcuts.dart';
 import 'package:xterm/src/ui/terminal_text_style.dart';
@@ -309,6 +310,27 @@ class TerminalViewState extends State<TerminalView> {
       child: child,
     );
 
+    // Android-style selection UX: drag handles at both ends of the
+    // selection and a floating Copy / Paste / Select all toolbar, layered
+    // above the gesture handler so the handles receive their own drags.
+    child = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        child,
+        Positioned.fill(
+          child: TerminalSelectionOverlay(
+            renderTerminal: renderTerminal,
+            controller: _controller,
+            terminal: widget.terminal,
+            onPaste: widget.readOnly ? null : (text) {
+              widget.terminal.paste(text);
+            },
+            onHandleDrag: _onSelectionHandleDrag,
+          ),
+        ),
+      ],
+    );
+
     child = MouseRegion(
       cursor: widget.mouseCursor,
       child: child,
@@ -343,6 +365,34 @@ class TerminalViewState extends State<TerminalView> {
   void _onTapUp(TapUpDetails details) {
     final offset = renderTerminal.getCellOffset(details.localPosition);
     widget.onTapUp?.call(details, offset);
+  }
+
+  /// A selection handle was dragged to [cell]: re-anchor that end of the
+  /// selection. The opposite end keeps its anchor, so handles can extend
+  /// the selection in either direction and across scrolling — the
+  /// standard Android text-selection behavior.
+  void _onSelectionHandleDrag(SelectionHandleSide side, CellOffset cell) {
+    final selection = _controller.selection;
+    if (selection == null) return;
+
+    final buffer = widget.terminal.buffer;
+    final anchor = buffer.createAnchorFromOffset(cell);
+
+    final base = selection.begin;
+    final extent = selection.end;
+    // Whichever end the handle represents is replaced by the new anchor;
+    // the other end keeps its position.
+    if (side == SelectionHandleSide.start) {
+      _controller.setSelection(
+        anchor,
+        buffer.createAnchorFromOffset(extent),
+      );
+    } else {
+      _controller.setSelection(
+        buffer.createAnchorFromOffset(base),
+        anchor,
+      );
+    }
   }
 
   void _onTapDown(_) {

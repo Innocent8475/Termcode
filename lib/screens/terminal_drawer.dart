@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:xterm/xterm.dart';
@@ -127,108 +126,31 @@ class _TerminalPaneState extends State<_TerminalPane> {
     return Column(
       children: [
         Expanded(
-          child: Stack(
-            children: [
-              TerminalView(
-                t.terminal,
-                controller: t.controller,
-                theme: terminalThemeFor(context.c, dark),
-                textStyle: TerminalStyle(
-                  fontSize: app.settings.d('termFontSize'),
-                  fontFamily: app.settings.b('termUseAppFont')
-                      ? AppText.mono
-                      : editorFontById(app.settings.s('termFont')).family,
-                  fontWeight: fontWeightById(app.settings.s('termFontWeight')),
-                  height: 1.25,
-                ),
-                padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
-                autofocus: true,
-                keyboardType: TextInputType.text,
-                keyboardAppearance: dark ? Brightness.dark : Brightness.light,
-              ),
-              // editor-style selection toolbar, floating at the top of the terminal
-              const Positioned(
-                left: 0,
-                right: 0,
-                top: 6,
-                child: _SelectionToolbar(),
-              ),
-            ],
+          child: TerminalView(
+            t.terminal,
+            controller: t.controller,
+            theme: terminalThemeFor(context.c, dark),
+            textStyle: TerminalStyle(
+              fontSize: app.settings.d('termFontSize'),
+              fontFamily: app.settings.b('termUseAppFont')
+                  ? AppText.mono
+                  : editorFontById(app.settings.s('termFont')).family,
+              fontWeight: fontWeightById(app.settings.s('termFontWeight')),
+              height: 1.25,
+            ),
+            padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+            autofocus: true,
+            keyboardType: TextInputType.text,
+            keyboardAppearance: dark ? Brightness.dark : Brightness.light,
           ),
+          // The selection UX (long-press word select, drag handles, the
+          // floating Copy / Paste / Select all toolbar) now lives inside
+          // TerminalView itself and tracks the selection automatically —
+          // no extra layer is needed here.
         ),
         // the keys row sits under the view, never over the last shell lines
         if (app.settings.b('termExtraKeys')) _ExtraKeys(session: t),
       ],
-    );
-  }
-}
-
-/// Appears while text is selected in the terminal — the same dark floating
-/// toolbar the editor shows on a selection (copy / paste / select all /
-/// clear), not a bottom bar. Resolves its session from the scope; the pane
-/// is keyed to the current session so they always match.
-class _SelectionToolbar extends StatelessWidget {
-  const _SelectionToolbar();
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.c;
-    final s = AppScope.of(context).currentTerm;
-    if (s == null) return const SizedBox.shrink();
-    return AnimatedBuilder(
-      animation: s.controller,
-      builder: (context, _) {
-        if (!s.hasSelection) return const SizedBox.shrink();
-        Widget btn(IconData icon, String label, VoidCallback fn) =>
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: fn,
-              child: SizedBox(
-                width: 46,
-                height: 44,
-                child: Center(child: Icon(icon, size: 21, color: c.btnFg)),
-              ),
-            );
-        return Center(
-          child: Container(
-            decoration: BoxDecoration(
-              color: c.btnBg,
-              borderRadius: context.rad('toolbar'),
-              boxShadow: const [
-                BoxShadow(color: Color(0x33000000), blurRadius: 14),
-              ],
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                btn(IconsaxPlusBroken.copy, 'Copy', () {
-                  final t = s.selectedText;
-                  if (t != null && t.isNotEmpty)
-                    Clipboard.setData(ClipboardData(text: t));
-                }),
-                btn(IconsaxPlusBroken.clipboard_text, 'Paste', () async {
-                  final d = await Clipboard.getData(Clipboard.kTextPlain);
-                  if (d?.text != null) s.terminal.paste(d!.text!);
-                }),
-                // Select: clears the old selection so the next touch-drag
-                // starts a fresh one exactly where the finger lands (same
-                // gesture the editor uses — drag selects characters,
-                // long-press selects a word).
-                btn(IconsaxPlusBroken.text, 'Select', s.clearSelection),
-                btn(IconsaxPlusBroken.menu_1, 'Select all', s.selectAll),
-                Container(
-                  width: 1,
-                  height: 22,
-                  margin: const EdgeInsets.symmetric(vertical: 11),
-                  color: c.btnFg.fade(0.25),
-                ),
-                btn(IconsaxPlusBroken.close_circle, 'Clear', s.clearSelection),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 }

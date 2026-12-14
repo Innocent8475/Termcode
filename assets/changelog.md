@@ -1,7 +1,8 @@
 # TermCode — Changelog
 
 Everything done on top of the v6 project, newest first — each entry carries
-its app version: **v13 / 0.9.0** (terminal UX, notification, VS Code-style
+its app version: **v18 / 0.9.1** (native Android text selection, project
+cleanup), **v13 / 0.9.0** (terminal UX, notification, VS Code-style
 editor features), **v12 / 0.8.0** (Ubuntu 24.04.5 Noble, /home/dev,
 fresh-install architecture), **v11.2 / 0.7.2** (root login, plain apt),
 **v11.1 / 0.7.1** (groups, SFTP, terminal close, themes & fonts),
@@ -11,6 +12,30 @@ fresh-install architecture), **v11.2 / 0.7.2** (root login, plain apt),
 **v7.1 / 0.3.1**, **v7.0 / 0.3.0** (Ubuntu terminal container).
 
 ---
+
+## v18 — Native Android text selection (0.9.1)
+
+### Terminal
+- **Real Android-style text selection** replaces the custom one:
+  long-press (or double-tap) selects the word under the finger, and the
+  still-pressed drag extends the selection word by word — exactly how
+  every native Android text surface behaves.
+- **Drag handles** at both ends of the selection: grab either handle to
+  grow or shrink the selection in either direction, across lines and
+  scrollback.
+- **Floating toolbar** that follows the selection — Copy, Paste and
+  Select all — shown above the selection (below it when there is no room
+  above), instead of the old fixed top bar with its custom "Select" /
+  "Clear" buttons.
+- A plain touch drag no longer starts a selection (it scrolls, like in
+  native apps); a real mouse keeps the classic terminal drag-select.
+
+### Project
+- **Cleanup:** the repo snapshot no longer ships `.git` history, the
+  `build/` directory, `.dart_tool/` or `.flutter-plugins-dependencies` —
+  1118 files / 17 MB became 304 files / 8.4 MB of pure project.
+- The Kotlin tombstone at `com/example/termcode/MainActivity.kt` from
+  v17 is kept (it protects the build from the stale v6 file).
 
 ## v13 — Terminal & editor polish (0.9.0)
 
