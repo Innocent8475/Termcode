@@ -80,6 +80,12 @@
       "languageVersion": "3.0"
     },
     {
+      "name": "dev_icons",
+      "rootUri": "../packages/dev_icons",
+      "packageUri": "lib/",
+      "languageVersion": "2.12"
+    },
+    {
       "name": "equatable",
       "rootUri": "file:///home/innocent/.pub-cache/hosted/pub.dev/equatable-2.1.0",
       "packageUri": "lib/",

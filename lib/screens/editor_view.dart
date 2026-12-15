@@ -531,7 +531,7 @@ class _TabPill extends StatelessWidget {
           ),
           child: Row(
             children: [
-              FsIcon(isDir: false, ext: tab.ext, size: 19),
+              FsIcon(isDir: false, ext: tab.ext, size: 19, name: tab.name),
               const SizedBox(width: 9),
               Text(
                 tab.name,

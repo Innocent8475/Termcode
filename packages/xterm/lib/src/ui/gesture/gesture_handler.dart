@@ -157,7 +157,12 @@ class _TerminalGestureHandlerState extends State<TerminalGestureHandler> {
   }
 
   void onDoubleTapDown(TapDownDetails details) {
-    renderTerminal.selectWord(details.localPosition);
+    // OS-native selection: touch double-tap word selection now belongs to
+    // the enclosing SelectionArea (same path as the handles and the
+    // magnifier). The mouse keeps the terminal convention here.
+    if (details.kind == PointerDeviceKind.mouse) {
+      renderTerminal.selectWord(details.localPosition);
+    }
   }
 
   void onLongPressStart(LongPressStartDetails details) {

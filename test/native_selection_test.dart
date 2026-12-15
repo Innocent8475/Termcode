@@ -105,52 +105,19 @@ void main() {
     expect(source, isNot(contains(': renderTerminal.selectCharacters')));
   });
 
-  test('the old custom toolbar is gone; the overlay ships the native one',
+  test('v19: the custom overlay is gone; selection is the OS-native one',
       () {
-    final source = File('lib/screens/terminal_drawer.dart').readAsStringSync();
-    expect(source, isNot(contains("IconsaxPlusBroken.text, 'Select'")));
-    expect(source, isNot(contains('class _SelectionToolbar')));
-    final overlay =
-        File('packages/xterm/lib/src/ui/selection_overlay.dart')
-            .readAsStringSync();
-    expect(overlay, contains('TerminalSelectionOverlay'));
-    expect(overlay, contains("Icons.copy"));
-    expect(overlay, contains("Icons.content_paste"));
-    expect(overlay, contains("Icons.select_all"));
-  });
-
-  test('overlay handle drag moves the matching selection end only', () {
-    final terminal = newTerminalWithWord();
-    final buffer = terminal.buffer;
-    final controller = TerminalController();
-
-    final word = buffer.getWordBoundary(const CellOffset(7, 0))!;
-    controller.setSelection(
-      buffer.createAnchorFromOffset(word.begin),
-      buffer.createAnchorFromOffset(word.end),
-    );
-    final initial = controller.selection!;
-
-    // END-side drag to the middle of "hello": the end anchor is replaced
-    // by the new cell, the start anchor keeps its position — the exact
-    // swap _onSelectionHandleDrag performs for SelectionHandleSide.end.
-    controller.setSelection(
-      buffer.createAnchorFromOffset(initial.begin),
-      buffer.createAnchorFromOffset(const CellOffset(3, 0)),
-    );
-    final after = controller.selection!;
-    expect(after.begin.isEqual(initial.begin), isTrue);
-    expect(after.end.isEqual(const CellOffset(3, 0)), isTrue);
-
-    // START-side drag: the start anchor is replaced, end keeps.
-    controller.setSelection(
-      buffer.createAnchorFromOffset(const CellOffset(1, 0)),
-      buffer.createAnchorFromOffset(after.end),
-    );
-    expect(
-      controller.selection!.begin.isEqual(const CellOffset(1, 0)),
-      isTrue,
-    );
-    expect(controller.selection!.end.isEqual(after.end), isTrue);
+    // the custom overlay file was deleted entirely
+    expect(File('packages/xterm/lib/src/ui/selection_overlay.dart').existsSync(),
+        isFalse);
+    // the viewport implements Flutter's Selectable protocol
+    final render =
+        File('packages/xterm/lib/src/ui/selection_selectable.dart').readAsStringSync();
+    expect(render, contains('implements Selectable'));
+    expect(render, contains('SelectionGeometry'));
+    // and the view wraps it in a SelectionArea (system handles + menu)
+    final view =
+        File('packages/xterm/lib/src/terminal_view.dart').readAsStringSync();
+    expect(view, contains('SelectionArea'));
   });
 }

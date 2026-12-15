@@ -9,6 +9,7 @@ import '../../theme/app_text.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/toast.dart';
+import 'font_picker.dart';
 import 'settings_widgets.dart';
 
 /// Every theme JSON found in assets/themes and TermCode/themes.
@@ -127,6 +128,11 @@ class ThemesPage extends StatelessWidget {
               value: follow,
               onChanged: (v) => s.setSetting('followSystem', v),
             ),
+          ],
+        ),
+        SGroup(
+          rows: [
+            UiFontRow(), // Cabinet Grotesk <-> Sora, applied live
           ],
         ),
         Padding(

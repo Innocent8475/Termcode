@@ -5,10 +5,11 @@
   "packages": [
     {
       "name": "termcode",
-      "version": "0.9.1+14",
+      "version": "0.9.3+16",
       "dependencies": [
         "crypto",
         "dartssh2",
+        "dev_icons",
         "flutter",
         "flutter_pty",
         "iconsax_plus",
@@ -204,6 +205,13 @@
         "meta",
         "pinenacl",
         "pointycastle"
+      ]
+    },
+    {
+      "name": "dev_icons",
+      "version": "1.0.0",
+      "dependencies": [
+        "flutter"
       ]
     },
     {
@@ -434,6 +442,16 @@
       ]
     },
     {
+      "name": "video_player_web",
+      "version": "2.4.0",
+      "dependencies": [
+        "flutter",
+        "flutter_web_plugins",
+        "video_player_platform_interface",
+        "web"
+      ]
+    },
+    {
       "name": "video_player_platform_interface",
       "version": "6.9.0",
       "dependencies": [
@@ -457,16 +475,6 @@
         "flutter",
         "meta",
         "video_player_platform_interface"
-      ]
-    },
-    {
-      "name": "video_player_web",
-      "version": "2.4.0",
-      "dependencies": [
-        "flutter",
-        "flutter_web_plugins",
-        "video_player_platform_interface",
-        "web"
       ]
     },
     {
@@ -565,11 +573,13 @@
       ]
     },
     {
-      "name": "permission_handler_android",
-      "version": "13.0.1",
+      "name": "permission_handler_html",
+      "version": "0.1.4+1",
       "dependencies": [
         "flutter",
-        "permission_handler_platform_interface"
+        "flutter_web_plugins",
+        "permission_handler_platform_interface",
+        "web"
       ]
     },
     {
@@ -582,13 +592,11 @@
       ]
     },
     {
-      "name": "permission_handler_html",
-      "version": "0.1.4+1",
+      "name": "permission_handler_android",
+      "version": "13.0.1",
       "dependencies": [
         "flutter",
-        "flutter_web_plugins",
-        "permission_handler_platform_interface",
-        "web"
+        "permission_handler_platform_interface"
       ]
     },
     {
@@ -649,6 +657,15 @@
       ]
     },
     {
+      "name": "intl",
+      "version": "0.20.3",
+      "dependencies": [
+        "clock",
+        "meta",
+        "path"
+      ]
+    },
+    {
       "name": "flutter_localizations",
       "version": "0.0.0",
       "dependencies": [
@@ -668,15 +685,6 @@
       ]
     },
     {
-      "name": "intl",
-      "version": "0.20.3",
-      "dependencies": [
-        "clock",
-        "meta",
-        "path"
-      ]
-    },
-    {
       "name": "args",
       "version": "2.7.0",
       "dependencies": []
@@ -687,17 +695,17 @@
       "dependencies": []
     },
     {
+      "name": "pinenacl",
+      "version": "0.6.0",
+      "dependencies": []
+    },
+    {
       "name": "pointycastle",
       "version": "4.0.0",
       "dependencies": [
         "collection",
         "convert"
       ]
-    },
-    {
-      "name": "pinenacl",
-      "version": "0.6.0",
-      "dependencies": []
     },
     {
       "name": "asn1lib",

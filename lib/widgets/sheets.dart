@@ -411,8 +411,12 @@ class SheetList extends StatelessWidget {
 
 /// Key / value row used in detail sheets.
 class DetailRow extends StatelessWidget {
-  const DetailRow(this.label, this.value, {super.key});
+  const DetailRow(this.label, this.value, {super.key, this.icon, this.iconColor});
   final String label, value;
+
+  /// Optional leading icon — the language's devicon logo on the Language row.
+  final IconData? icon;
+  final Color? iconColor;
   @override
   Widget build(BuildContext context) {
     final c = context.c;
@@ -421,6 +425,10 @@ class DetailRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (icon != null) ...[
+            Icon(icon, size: 15, color: iconColor ?? c.muted),
+            const SizedBox(width: 6),
+          ],
           Text(label, style: AppText.settingsItem.copyWith(color: c.muted)),
           const SizedBox(width: 16),
           Expanded(

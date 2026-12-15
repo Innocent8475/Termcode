@@ -2,10 +2,11 @@ import 'package:iconsax_plus/iconsax_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_colors.dart';
+import '../utils/language_icon.dart';
 
-/// File / folder glyph (Iconsax Broken only). File types get a tint and a
-/// fitting glyph — the tree and the file browser share this, so "what am I
-/// opening" is visible at a glance.
+/// File / folder glyph. Folders and non-code files get the Iconsax Broken
+/// glyph; code files get the REAL devicon logo of their language/framework
+/// (dev_icons) so the tree reads like any other modern editor.
 class FsIcon extends StatelessWidget {
   const FsIcon({
     super.key,
@@ -13,16 +14,20 @@ class FsIcon extends StatelessWidget {
     this.ext = '',
     this.size = 24,
     this.symlink = false,
+    this.name = '',
   });
   final bool isDir;
   final String ext;
   final double size;
 
+  /// Full file name — used for config/package-file logos (package.json,
+  /// pubspec.yaml, go.mod …) that have no useful extension.
+  final String name;
+
   /// Draws a small arrow badge at the bottom-right (file-manager style) so
   /// links like /sdcard or ~/storage stand out from real folders.
   final bool symlink;
 
-  static const _blue = Color(0xFF2F7BF6);
   static const _amber = Color(0xFFF5A623);
   static const _green = Color(0xFF34A853);
   static const _purple = Color(0xFF8B5CF6);
@@ -67,39 +72,22 @@ class FsIcon extends StatelessWidget {
   }
 
   Widget _glyph(AppColors c) {
-    if (isDir)
-      return Icon(IconsaxPlusBroken.folder_2, size: size + 1, color: c.ink);
+    if (isDir) return Icon(IconsaxPlusBroken.folder_2, size: size + 1, color: c.ink);
+
+    // Real language/framework logos first (dev_icons): every supported
+    // language and framework gets its actual logo in the tree.
+    if (!name.isEmpty) {
+      final fwIcon = frameworkIconForFile(name);
+      if (fwIcon != null) {
+        return Icon(fwIcon, size: size, color: kDevIconDefaultColor);
+      }
+    }
+    final langIcon = languageIcon(ext);
+    if (langIcon != null) {
+      return Icon(langIcon, size: size, color: kDevIconDefaultColor);
+    }
+
     switch (ext) {
-      // code, by ecosystem colour
-      case 'dart':
-        return Icon(IconsaxPlusBroken.code_1, size: size, color: _blue);
-      case 'html':
-        return Icon(IconsaxPlusBroken.code_1, size: size, color: _red);
-      case 'css':
-        return Icon(IconsaxPlusBroken.code_1, size: size, color: _blue);
-      case 'js':
-      case 'mjs':
-      case 'cjs':
-        return Icon(IconsaxPlusBroken.code_1, size: size, color: _amber);
-      case 'ts':
-      case 'tsx':
-        return Icon(IconsaxPlusBroken.code_1, size: size, color: _blue);
-      case 'jsx':
-        return Icon(IconsaxPlusBroken.code_1, size: size, color: _teal);
-      case 'py':
-        return Icon(IconsaxPlusBroken.code_1, size: size, color: _amber);
-      case 'rs':
-        return Icon(IconsaxPlusBroken.code_1, size: size, color: _red);
-      case 'go':
-        return Icon(IconsaxPlusBroken.code_1, size: size, color: _teal);
-      case 'java':
-      case 'kt':
-        return Icon(IconsaxPlusBroken.code_1, size: size, color: _amber);
-      case 'c':
-      case 'h':
-      case 'cpp':
-      case 'hpp':
-        return Icon(IconsaxPlusBroken.code_1, size: size, color: _blue);
       case 'sh':
       case 'bash':
         return Icon(

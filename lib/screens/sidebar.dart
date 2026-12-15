@@ -388,6 +388,7 @@ class _TreeRow extends StatelessWidget {
                 child: FsIcon(
                   isDir: entry.isDir,
                   ext: extOf(entry.name),
+                  name: entry.name,
                   symlink: entry.isSymlink,
                 ),
               ),

@@ -6,13 +6,15 @@ import '../state/app_state.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import '../utils/language.dart';
+import '../utils/language_icon.dart';
 import '../utils/paths.dart';
 import '../widgets/pressable.dart';
 import '../widgets/sheets.dart';
 import 'git_panel.dart';
 import 'palette.dart';
 
-/// "Dart • UTF-8" left, "Ln 20, Col 15 ^" right. Tapping the right side opens file info.
+/// "Dart • UTF-8" left (with the language's real devicon logo), "Ln 20, Col
+/// 15 ^" right. Tapping the right side opens file info.
 class StatusRow extends StatelessWidget {
   const StatusRow({super.key});
 
@@ -28,6 +30,8 @@ class StatusRow extends StatelessWidget {
       );
     }
     final lang = langForName(tab.name);
+    final langLogo = languageIcon(extOf(tab.name)) ??
+        frameworkIconForFile(tab.name);
     return AnimatedBuilder(
       animation: tab.controller,
       builder: (context, _) {
@@ -36,6 +40,10 @@ class StatusRow extends StatelessWidget {
           children: [
             if (s.gitBranch != null) _BranchBadge(s.gitBranch!),
             const SizedBox(width: 10),
+            if (langLogo != null) ...[
+              Icon(langLogo, size: 14, color: kDevIconDefaultColor),
+              const SizedBox(width: 5),
+            ],
             Text('${lang.label} • UTF-8', style: style),
             const Spacer(),
             Pressable(
@@ -105,6 +113,8 @@ void showFileInfo(BuildContext context) {
   final tab = s.active;
   if (tab == null) return;
   final lang = langForName(tab.name);
+  final langLogo =
+      languageIcon(extOf(tab.name)) ?? frameworkIconForFile(tab.name);
   final text = tab.controller.text;
   final words = text.trim().isEmpty
       ? 0
@@ -115,7 +125,8 @@ void showFileInfo(BuildContext context) {
       return SheetList(
         children: [
           SheetLabel(tab.name),
-          DetailRow('Language', lang.label),
+          DetailRow('Language', lang.label,
+              icon: langLogo, iconColor: kDevIconDefaultColor),
           const DetailRow('Encoding', 'UTF-8'),
           DetailRow('Lines', '${tab.controller.lineCount}'),
           DetailRow('Words', '$words'),

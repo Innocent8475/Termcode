@@ -480,7 +480,7 @@ class _QuickOpenState extends State<_QuickOpen> {
                         ),
                         child: Row(
                           children: [
-                            FsIcon(isDir: false, ext: extOf(baseName(p))),
+                            FsIcon(isDir: false, ext: extOf(baseName(p)), name: baseName(p)),
                             const SizedBox(width: 14),
                             Expanded(
                               child: Column(

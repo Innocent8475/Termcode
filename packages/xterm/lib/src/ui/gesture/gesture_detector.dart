@@ -126,9 +126,14 @@ class _TerminalGestureDetectorState extends State<TerminalGestureDetector> {
         GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
       () => LongPressGestureRecognizer(
         debugOwner: this,
+        // OS-native selection (v19): touch long-press word selection is
+        // driven by the enclosing SelectionArea's own gesture recognizer
+        // (its handles/magnifier/context menu all hang off that path), so
+        // this detector keeps the long-press only for the mouse — the
+        // terminal's touch long-press would win the gesture arena and the
+        // framework would never show its native selection chrome.
         supportedDevices: {
-          PointerDeviceKind.touch,
-          // PointerDeviceKind.mouse, // for debugging purposes only
+          PointerDeviceKind.mouse,
         },
       ),
       (LongPressGestureRecognizer instance) {

@@ -15,7 +15,6 @@ import 'package:xterm/src/ui/keyboard_listener.dart';
 import 'package:xterm/src/ui/keyboard_visibility.dart';
 import 'package:xterm/src/ui/render.dart';
 import 'package:xterm/src/ui/scroll_handler.dart';
-import 'package:xterm/src/ui/selection_overlay.dart';
 import 'package:xterm/src/ui/shortcut/actions.dart';
 import 'package:xterm/src/ui/shortcut/shortcuts.dart';
 import 'package:xterm/src/ui/terminal_text_style.dart';
@@ -150,6 +149,11 @@ class TerminalView extends StatefulWidget {
 class TerminalViewState extends State<TerminalView> {
   late FocusNode _focusNode;
 
+  /// Owns the SelectionArea the viewport is wrapped in (OS-native handles,
+  /// magnifier, context menu). Keeping a separate node from the terminal's
+  /// own focus lets the two focus paths coexist.
+  final FocusNode _selectionFocusNode = FocusNode(debugLabel: 'terminal-selection');
+
   late final ShortcutManager _shortcutManager;
 
   final _customTextEditKey = GlobalKey<CustomTextEditState>();
@@ -204,6 +208,7 @@ class TerminalViewState extends State<TerminalView> {
 
   @override
   void dispose() {
+    _selectionFocusNode.dispose();
     if (widget.focusNode == null) {
       _focusNode.dispose();
     }
@@ -310,33 +315,16 @@ class TerminalViewState extends State<TerminalView> {
       child: child,
     );
 
-    // Android-style selection UX: drag handles at both ends of the
-    // selection and a floating Copy / Paste / Select all toolbar, layered
-    // above the gesture handler so the handles receive their own drags.
-    // renderTerminal resolves through the viewport key, which only exists
-    // after mount — the overlay therefore receives a LAZY lookup and
-    // calls it only when a selection exists to draw. Resolving it here
-    // would hit the null assertion on the first build and blank the view.
-    child = Stack(
-      clipBehavior: Clip.none,
-      children: [
-        child,
-        Positioned.fill(
-          child: TerminalSelectionOverlay(
-            renderTerminal: () {
-              final context = _viewportKey.currentContext;
-              if (context == null) return null;
-              return context.findRenderObject() as RenderTerminal?;
-            },
-            controller: _controller,
-            terminal: widget.terminal,
-            onPaste: widget.readOnly ? null : (text) {
-              widget.terminal.paste(text);
-            },
-            onHandleDrag: _onSelectionHandleDrag,
-          ),
-        ),
-      ],
+    // OS-native selection: the viewport render object implements Flutter's
+    // Selectable protocol, so wrapping it in a SelectionArea gives the same
+    // selection chrome an Android text surface has — framework drag handles,
+    // the magnifier, and the adaptive context menu (Copy/Paste/Select all).
+    // Gestures still flow through TerminalGestureHandler below (long-press
+    // word select etc.); SelectionArea provides the handles/toolbar layer.
+    child = SelectionArea(
+      focusNode: _selectionFocusNode,
+      onSelectionChanged: (_) {},
+      child: child,
     );
 
     child = MouseRegion(
@@ -373,34 +361,6 @@ class TerminalViewState extends State<TerminalView> {
   void _onTapUp(TapUpDetails details) {
     final offset = renderTerminal.getCellOffset(details.localPosition);
     widget.onTapUp?.call(details, offset);
-  }
-
-  /// A selection handle was dragged to [cell]: re-anchor that end of the
-  /// selection. The opposite end keeps its anchor, so handles can extend
-  /// the selection in either direction and across scrolling — the
-  /// standard Android text-selection behavior.
-  void _onSelectionHandleDrag(SelectionHandleSide side, CellOffset cell) {
-    final selection = _controller.selection;
-    if (selection == null) return;
-
-    final buffer = widget.terminal.buffer;
-    final anchor = buffer.createAnchorFromOffset(cell);
-
-    final base = selection.begin;
-    final extent = selection.end;
-    // Whichever end the handle represents is replaced by the new anchor;
-    // the other end keeps its position.
-    if (side == SelectionHandleSide.start) {
-      _controller.setSelection(
-        anchor,
-        buffer.createAnchorFromOffset(extent),
-      );
-    } else {
-      _controller.setSelection(
-        buffer.createAnchorFromOffset(base),
-        anchor,
-      );
-    }
   }
 
   void _onTapDown(_) {
@@ -568,6 +528,7 @@ class _TerminalView extends LeafRenderObjectWidget {
       alwaysShowCursor: alwaysShowCursor,
       onEditableRect: onEditableRect,
       composingText: composingText,
+      registrar: SelectionContainer.maybeOf(context),
     );
   }
 
@@ -586,6 +547,7 @@ class _TerminalView extends LeafRenderObjectWidget {
       ..cursorType = cursorType
       ..alwaysShowCursor = alwaysShowCursor
       ..onEditableRect = onEditableRect
-      ..composingText = composingText;
+      ..composingText = composingText
+      ..registrar = SelectionContainer.maybeOf(context);
   }
 }

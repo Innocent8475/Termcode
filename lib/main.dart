@@ -1,4 +1,9 @@
 import 'package:flutter/services.dart';
+// Flutter's OWN material localizations (distinct from material_ui's fork
+// re-export): the vendored xterm imports Flutter material, whose
+// SelectionArea — the OS-native selection layer of the terminal — looks
+// up Flutter's MaterialLocalizations.
+import 'package:flutter/material.dart' as fl;
 import 'package:material_ui/material_ui.dart';
 
 import 'config/app_paths.dart';
@@ -70,6 +75,13 @@ class _TermCodeAppState extends State<TermCodeApp> with WidgetsBindingObserver {
           final dark = def.brightness == Brightness.dark;
           return MaterialApp(
             title: 'TermCode',
+            // Delegates for both the material_ui fork AND Flutter's own
+            // material library: the vendored xterm imports Flutter material,
+            // whose SelectionArea (the OS-native selection layer of the
+            // terminal) looks up Flutter's MaterialLocalizations.
+            localizationsDelegates: const [
+              fl.DefaultMaterialLocalizations.delegate,
+            ],
             debugShowCheckedModeBanner: false,
             theme: AppTheme.build(def, s.config),
             builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(

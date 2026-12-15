@@ -1254,6 +1254,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                 FsIcon(
                   isDir: e.isDir,
                   ext: extOf(e.name),
+                  name: e.name,
                   size: 26,
                   symlink: e.isSymlink,
                 ),

@@ -26,7 +26,10 @@ import 'package:re_highlight/languages/rust.dart';
 import 'package:re_highlight/languages/scss.dart';
 import 'package:re_highlight/languages/sql.dart';
 import 'package:re_highlight/languages/swift.dart';
+import 'package:re_highlight/languages/graphql.dart';
+import 'package:re_highlight/languages/stylus.dart';
 import 'package:re_highlight/languages/typescript.dart';
+import 'package:re_highlight/languages/vue.dart';
 import 'package:re_highlight/languages/xml.dart';
 import 'package:re_highlight/languages/yaml.dart';
 import 'package:re_highlight/re_highlight.dart';
@@ -74,19 +77,26 @@ Lang langForExt(String ext) {
     case 'tsx':
       return Lang('TypeScript', 'typescript', mode: langTypescript);
     case 'vue':
-      // a Vue single-file component: the template is XML, and re_highlight's
-      // xml grammar already highlights the <script>/<style> bodies with
-      // their own sub-grammars (javascript/css) the highlight.js way
-      return Lang('Vue', 'xml', mode: langXml, comment: '');
+      // a Vue single-file component: the REAL Vue grammar. The template is
+      // xml and the script/style bodies switch to their own sublanguages
+      // (javascript/typescript/css/scss/stylus), which must be registered
+      // alongside in highlightThemeFor or they render as plain text.
+      return Lang('Vue', 'vue', mode: langVue, comment: '');
     case 'astro':
+      // no astro grammar in re_highlight 0.0.3; the xml grammar is the
+      // closest real markup highlight for its template.
       return Lang('Astro', 'xml', mode: langXml, comment: '');
     case 'svelte':
       return Lang('Svelte', 'xml', mode: langXml, comment: '');
     case 'html':
     case 'htm':
+      // html files: the xml grammar has html as an alias, and its
+      // script/style rules switch to the javascript/css sublanguages
+      // registered in highlightThemeFor - real html highlighting.
+      return Lang('HTML', 'xml', mode: langXml, comment: '');
     case 'xml':
     case 'svg':
-      return Lang('HTML', 'xml', mode: langXml, comment: '');
+      return Lang('XML', 'xml', mode: langXml, comment: '');
     case 'css':
       return Lang('CSS', 'css', mode: langCss, comment: '');
     case 'scss':
@@ -159,10 +169,43 @@ Lang langForExt(String ext) {
 CodeHighlightTheme? highlightThemeFor(Lang lang, AppColors c) {
   if (lang.mode == null) return null;
   final s = c.syntax;
+
+  // Sublanguages each host grammar embeds. re_editor only registers the
+  // languages present in this theme, and a subLanguage that is not
+  // registered is silently skipped - which is exactly why the css and js
+  // inside html, vue, jsx and tsx files used to render as plain text.
+  final subLanguages = <String, Mode>{
+    'javascript': langJavascript,
+    'typescript': langTypescript,
+    'css': langCss,
+    'scss': langScss,
+    'xml': langXml,
+    'graphql': langGraphql,
+    'stylus': langStylus,
+    'bash': langBash,
+    'json': langJson,
+  };
+  final embeds = switch (lang.id) {
+    'xml' || 'vue' => const [
+        'javascript', 'typescript', 'css', 'scss',
+        'xml', 'graphql', 'stylus', 'json',
+      ],
+    'javascript' => const ['javascript', 'css', 'xml', 'graphql', 'json'],
+    'typescript' => const ['javascript', 'css', 'xml', 'graphql', 'json'],
+    'markdown' => const ['xml', 'javascript', 'css', 'json', 'bash'],
+    _ => const <String>[],
+  };
   TextStyle t(Color col, {FontStyle? italic}) =>
       TextStyle(color: col, fontStyle: italic);
+  final languages = <String, CodeHighlightThemeMode>{
+    lang.id: CodeHighlightThemeMode(mode: lang.mode!),
+  };
+  for (final name in embeds) {
+    final mode = subLanguages[name];
+    if (mode != null) languages[name] = CodeHighlightThemeMode(mode: mode);
+  }
   return CodeHighlightTheme(
-    languages: {lang.id: CodeHighlightThemeMode(mode: lang.mode!)},
+    languages: languages,
     theme: {
       'root': TextStyle(color: c.ink),
       'keyword': t(s.keyword),

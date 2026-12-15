@@ -26,6 +26,7 @@ import '../terminal/keep_alive.dart';
 import '../terminal/term_session.dart';
 import '../terminal/ubuntu_service.dart';
 import '../theme/app_colors.dart';
+import '../theme/app_text.dart';
 import '../theme/app_theme.dart';
 import '../utils/color_swatch_span.dart';
 import '../utils/paths.dart';
@@ -216,6 +217,16 @@ class AppState extends ChangeNotifier {
     config = l.config;
     themes = l.themes;
     configErrors = l.errors;
+    notifyListeners();
+  }
+
+  /// Switch the global UI font (Cabinet Grotesk / Sora): writes it into the
+  /// config and re-derives every style that reads it - hot, no restart.
+  void setUiFont(String family) {
+    final fonts = (config.raw['fonts'] as Map?)?.cast<String, dynamic>() ?? {};
+    fonts['ui'] = family;
+    config.raw['fonts'] = fonts;
+    AppText.configure(ui: family, monoFont: settings.s('editorFont'));
     notifyListeners();
   }
 

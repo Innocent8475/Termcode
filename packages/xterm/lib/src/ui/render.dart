@@ -17,9 +17,12 @@ import 'package:xterm/src/ui/terminal_size.dart';
 import 'package:xterm/src/ui/terminal_text_style.dart';
 import 'package:xterm/src/ui/terminal_theme.dart';
 
+part 'selection_selectable.dart';
+
 typedef EditableRectCallback = void Function(Rect rect, Rect caretRect);
 
-class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
+class RenderTerminal extends RenderBox
+    with RelayoutWhenSystemFontsChangeMixin, _TerminalSelectableMixin {
   RenderTerminal({
     required Terminal terminal,
     required TerminalController controller,
@@ -34,6 +37,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     required bool alwaysShowCursor,
     EditableRectCallback? onEditableRect,
     String? composingText,
+    SelectionRegistrar? registrar,
   })  : _terminal = terminal,
         _controller = controller,
         _offset = offset,
@@ -44,6 +48,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
         _alwaysShowCursor = alwaysShowCursor,
         _onEditableRect = onEditableRect,
         _composingText = composingText,
+        _registrar = registrar,
         _painter = TerminalPainter(
           theme: theme,
           textStyle: textStyle,
@@ -119,6 +124,44 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     markNeedsPaint();
   }
 
+  Terminal get selectableTerminal => _terminal;
+
+  TerminalController get selectionController => _controller;
+
+  double get paddingLeft => _padding.left;
+
+  /// The SelectionRegistrar from the enclosing SelectionArea/SelectionContainer
+  /// (OS-native selection). Registered in attach() so long-press word select,
+  /// handle drags and the framework context menu reach the terminal.
+  SelectionRegistrar? _registrar;
+  set registrar(SelectionRegistrar? value) {
+    if (value == _registrar) return;
+    if (attached && _registrar != null) _registrar!.remove(this);
+    _registrar = value;
+    if (attached && value != null) value.add(this);
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _offset.addListener(_onScroll);
+    _terminal.addListener(_onTerminalChange);
+    _controller.addListener(_onControllerUpdate);
+    _focusNode.addListener(_onFocusChange);
+    _registrar?.add(this);
+    updateSelectionGeometry();
+  }
+
+  @override
+  void detach() {
+    _registrar?.remove(this);
+    _offset.removeListener(_onScroll);
+    _terminal.removeListener(_onTerminalChange);
+    _controller.removeListener(_onControllerUpdate);
+    _focusNode.removeListener(_onFocusChange);
+    super.detach();
+  }
+
   TerminalCursorType _cursorType;
   set cursorType(TerminalCursorType value) {
     if (value == _cursorType) return;
@@ -157,6 +200,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
     _stickToBottom = _scrollOffset >= _maxScrollExtent;
     markNeedsLayout();
     _notifyEditableRect();
+    updateSelectionGeometry();
   }
 
   void _onFocusChange() {
@@ -170,28 +214,12 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
 
   void _onControllerUpdate() {
     markNeedsLayout();
+    updateSelectionGeometry();
   }
 
   @override
   final isRepaintBoundary = true;
 
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    _offset.addListener(_onScroll);
-    _terminal.addListener(_onTerminalChange);
-    _controller.addListener(_onControllerUpdate);
-    _focusNode.addListener(_onFocusChange);
-  }
-
-  @override
-  void detach() {
-    super.detach();
-    _offset.removeListener(_onScroll);
-    _terminal.removeListener(_onTerminalChange);
-    _controller.removeListener(_onControllerUpdate);
-    _focusNode.removeListener(_onFocusChange);
-  }
 
   @override
   bool hitTestSelf(Offset position) {
@@ -395,6 +423,7 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
   @override
   void paint(PaintingContext context, Offset offset) {
     _paint(context, offset);
+    _pushSelectionHandleLayers(context, offset);
     context.setWillChangeHint();
   }
 
@@ -450,6 +479,41 @@ class RenderTerminal extends RenderBox with RelayoutWhenSystemFontsChangeMixin {
         _controller.selection!,
         effectFirstLine,
         effectLastLine,
+      );
+    }
+  }
+
+  /// LeaderLayer anchors for the OS-native selection handles: the framework
+  /// pushes the layer links through pushHandleLayers() and its handle
+  /// overlays (CompositedTransformFollowers) follow them wherever the
+  /// selection's edges are painted this frame.
+  void _pushSelectionHandleLayers(
+    PaintingContext context,
+    Offset offset,
+  ) {
+    final selection = _controller.selection?.normalized;
+    if (selection == null) {
+      return;
+    }
+
+    final startLink = _startHandleLayerLink;
+    if (startLink != null) {
+      final startOffset = getOffset(selection.begin) + offset;
+      context.pushLayer(
+        LeaderLayer(link: startLink, offset: startOffset),
+        (context, offset) {},
+        Offset.zero,
+      );
+    }
+
+    final endLink = _endHandleLayerLink;
+    if (endLink != null) {
+      final cell = _painter.cellSize;
+      final endOffset = getOffset(selection.end) + offset + Offset(cell.width, 0);
+      context.pushLayer(
+        LeaderLayer(link: endLink, offset: endOffset),
+        (context, offset) {},
+        Offset.zero,
       );
     }
   }
