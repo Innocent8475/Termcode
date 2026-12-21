@@ -14,6 +14,7 @@ import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import '../theme/editor_fonts.dart';
 import '../utils/editor_ops.dart';
+import '../widgets/indent_guides.dart';
 import '../utils/language.dart';
 import '../utils/nav.dart';
 import '../utils/paths.dart';
@@ -26,6 +27,7 @@ import 'file_actions.dart';
 import 'palette.dart';
 import 'preview_screen.dart';
 import 'settings/settings_home.dart';
+import 'settings/themes_page.dart';
 import 'status_row.dart';
 import 'terminal_drawer.dart';
 
@@ -121,7 +123,9 @@ class EditorView extends StatelessWidget {
                 ? _MediaView(key: ValueKey('media|${tab.path}'), tab: tab)
                 : _CodeArea(
                     key: ValueKey(
-                      '${tab.path}|${s.settings.b('folding')}|${s.settings.i('tabSize')}',
+                      '${tab.path}|${s.settings.b('folding')}|'
+                      '${s.settings.i('tabSize')}|${s.settings.b('wordWrap')}|'
+                      '${s.settings.d('fontSize')}|${s.settings.s('editorFont')}',
                     ),
                     tab: tab,
                   ),
@@ -214,7 +218,6 @@ void showEditorMenu(BuildContext context) {
           SheetItem(
             icon: IconsaxPlusBroken.element,
             label: 'Terminal',
-            subtitle: 'Show the terminal tab',
             onTap: () => run(() => openTerminalFlow(context)),
           ),
           SheetItem(
@@ -346,6 +349,27 @@ class _TermPill extends StatelessWidget {
   const _TermPill({required this.index});
   final int index;
 
+  /// Closes one/all terminal sessions, asking first while shells are
+  /// alive and the confirm setting is on.
+  static Future<void> _closeTerm(
+    BuildContext context,
+    AppState s,
+    VoidCallback close,
+  ) async {
+    if (!s.settings.b('confirmCloseTerminal')) {
+      close();
+      return;
+    }
+    final ok = await confirmDialog(
+      context,
+      title: 'Close terminal?',
+      message: 'The shell session stops running.',
+      confirmLabel: 'Close',
+      destructive: true,
+    );
+    if (ok) close();
+  }
+
   void _menu(BuildContext context, AppState s) {
     showAppSheet<void>(
       context,
@@ -367,14 +391,16 @@ class _TermPill extends StatelessWidget {
             SheetItem(
               icon: IconsaxPlusBroken.close_circle,
               label: 'Close this session',
-              onTap: () => run(() => s.closeTerminalTab(index)),
+              onTap: () => run(() =>
+                  _closeTerm(context, s, () => s.closeTerminalTab(index))),
             ),
             if (s.terms.length > 1)
               SheetItem(
                 icon: IconsaxPlusBroken.close_square,
                 label: 'Close all sessions',
                 danger: true,
-                onTap: () => run(s.closeAllTerminals),
+                onTap: () => run(() =>
+                    _closeTerm(context, s, s.closeAllTerminals)),
               ),
           ],
         );
@@ -426,7 +452,11 @@ class _TermPill extends StatelessWidget {
                 Pressable(
                   scale: 0.9,
                   semanticLabel: 'Close terminal',
-                  onTap: () => s.closeTerminalTab(index),
+                  onTap: () => _closeTerm(
+                    context,
+                    s,
+                    () => s.closeTerminalTab(index),
+                  ),
                   builder: (_, _) => Padding(
                     padding: const EdgeInsets.all(8),
                     child: Icon(
@@ -623,6 +653,7 @@ class _CodeAreaState extends State<_CodeArea> {
     final lang = langForName(tab.name);
     final folding = st.b('folding');
     final lineNumbers = st.b('lineNumbers');
+    final indentGuides = st.b('indentGuides');
     final editor = CodeEditor(
       controller: tab.controller,
       findController: _find,
@@ -652,24 +683,39 @@ class _CodeAreaState extends State<_CodeArea> {
         chunkIndicatorColor: c.hint,
         codeTheme: highlightThemeFor(lang, c),
       ),
-      indicatorBuilder: (lineNumbers || folding)
-          ? (context, editing, chunk, notifier) => Row(
+      indicatorBuilder: (lineNumbers || folding || indentGuides)
+          ? (context, editing, chunk, notifier) => Stack(
               children: [
-                if (lineNumbers)
-                  Padding(
-                    padding: EdgeInsets.only(left: 12, right: folding ? 4 : 12),
-                    child: DefaultCodeLineNumber(
+                if (indentGuides)
+                  Positioned.fill(
+                    child: IndentGuides(
                       controller: editing,
                       notifier: notifier,
-                      minNumberCount: 2,
+                      fontSize: st.d('fontSize'),
+                      fontFamily: st.s('editorFont'),
+                      tabSize: st.i('tabSize'),
                     ),
                   ),
-                if (folding)
-                  DefaultCodeChunkIndicator(
-                    width: 18,
-                    controller: chunk,
-                    notifier: notifier,
-                  ),
+                Row(
+                  children: [
+                    if (lineNumbers)
+                      Padding(
+                        padding: EdgeInsets.only(
+                            left: 12, right: folding ? 4 : 12),
+                        child: DefaultCodeLineNumber(
+                          controller: editing,
+                          notifier: notifier,
+                          minNumberCount: 2,
+                        ),
+                      ),
+                    if (folding)
+                      DefaultCodeChunkIndicator(
+                        width: 18,
+                        controller: chunk,
+                        notifier: notifier,
+                      ),
+                  ],
+                ),
               ],
             )
           : null,
@@ -992,39 +1038,181 @@ class _SelectionToolbar extends StatelessWidget {
   }
 }
 
+/// The welcome screen, shown when no file is open: the logo and greeting
+/// centered, then a Get started list (new file, open file/folder, terminal)
+/// and a Configure list (settings, theme, command palette) — VS Code's
+/// welcome page in this design system.
 class _EmptyState extends StatelessWidget {
   const _EmptyState();
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final s = AppScope.of(context);
-    return Center(
+    final g = context.gutter;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(g + 16, 24, g + 16, 32),
+      children: [
+        const SizedBox(height: 18),
+        Center(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: Image.asset(
+              'assets/branding/logo.png',
+              width: 84,
+              height: 84,
+              fit: BoxFit.cover,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Welcome to TermCode',
+          textAlign: TextAlign.center,
+          style: AppText.pageTitle.copyWith(color: c.ink),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'A real code editor with a real Ubuntu terminal, in your pocket.',
+          textAlign: TextAlign.center,
+          style: AppText.small.copyWith(color: c.muted),
+        ),
+        const SizedBox(height: 30),
+        _WelcomeSection(
+          label: 'Get started',
+          items: [
+            _WelcomeItem(
+              icon: IconsaxPlusBroken.add,
+              title: 'New file',
+              subtitle: 'Create a file and start typing',
+              onTap: () {
+                final dir = s.root ?? '';
+                if (dir.isEmpty) {
+                  openFolderFlow(context);
+                  return;
+                }
+                newFileFlow(context, dir);
+              },
+            ),
+            _WelcomeItem(
+              icon: IconsaxPlusBroken.folder_open,
+              title: s.hasProject ? 'Quick open' : 'Open folder',
+              subtitle: s.hasProject
+                  ? 'Jump to any file by name'
+                  : 'A project from your storage or an FTP server',
+              onTap: () => s.hasProject
+                  ? showQuickOpen(context)
+                  : openFolderFlow(context),
+            ),
+            _WelcomeItem(
+              icon: IconsaxPlusBroken.command_square,
+              title: 'Terminal',
+              subtitle: 'The Ubuntu shell, apt and your files',
+              onTap: () => openTerminalFlow(context),
+            ),
+          ],
+        ),
+        _WelcomeSection(
+          label: 'Configure',
+          items: [
+            _WelcomeItem(
+              icon: IconsaxPlusBroken.setting_2,
+              title: 'Settings',
+              subtitle: 'Editor, files, terminal, git',
+              onTap: () => pushPage(context, const SettingsHome()),
+            ),
+            _WelcomeItem(
+              icon: IconsaxPlusBroken.brush_2,
+              title: 'Change theme',
+              subtitle: 'Nord, Dracula, Gruvbox and more',
+              onTap: () => pushPage(context, const ThemesPage()),
+            ),
+            _WelcomeItem(
+              icon: IconsaxPlusBroken.element,
+              title: 'Command palette',
+              subtitle: 'Every action, one search box away',
+              onTap: () => showCommandPalette(context),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _WelcomeSection extends StatelessWidget {
+  const _WelcomeSection({required this.label, required this.items});
+  final String label;
+  final List<_WelcomeItem> items;
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 18),
       child: Column(
-        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(IconsaxPlusBroken.document_text, size: 52, color: c.hint),
-          const SizedBox(height: 14),
-          Text(
-            'No file open',
-            style: AppText.bodyMedium.copyWith(color: c.ink),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            child: Text(
+              label,
+              style: AppText.upperLabel.copyWith(color: context.c.hint),
+            ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            s.hasProject
-                ? 'Pick a file from the sidebar'
-                : 'Open a folder to begin',
-            style: AppText.small.copyWith(color: c.muted),
-          ),
-          const SizedBox(height: 18),
-          TextActionButton(
-            label: s.hasProject ? 'Quick open' : 'Open folder',
-            icon: s.hasProject
-                ? IconsaxPlusBroken.search_status
-                : IconsaxPlusBroken.folder_open,
-            onTap: () =>
-                s.hasProject ? showQuickOpen(context) : openFolderFlow(context),
-          ),
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Container(height: 1, color: context.c.divider),
+              ),
+            items[i],
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _WelcomeItem extends StatelessWidget {
+  const _WelcomeItem({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Pressable(
+      scale: 0.99,
+      onTap: onTap,
+      builder: (_, _) => Container(
+        padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+        child: Row(
+          children: [
+            Icon(icon, size: 22, color: c.ink),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: AppText.settingsItem.copyWith(color: c.ink),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    subtitle,
+                    style: AppText.caption.copyWith(color: c.muted),
+                  ),
+                ],
+              ),
+            ),
+            Icon(IconsaxPlusBroken.arrow_right_3, size: 18, color: c.hint),
+          ],
+        ),
       ),
     );
   }

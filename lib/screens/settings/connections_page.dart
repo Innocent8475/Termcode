@@ -5,7 +5,6 @@ import '../../state/app_state.dart';
 import '../../storage/fs_entry.dart';
 import '../../storage/ftp_file_service.dart';
 import '../../storage/models.dart';
-import '../../storage/permission_service.dart';
 import '../../storage/sftp_file_service.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_text.dart';
@@ -23,19 +22,6 @@ class ConnectionsPage extends StatefulWidget {
 }
 
 class _ConnectionsPageState extends State<ConnectionsPage> {
-  bool? _granted;
-
-  @override
-  void initState() {
-    super.initState();
-    _check();
-  }
-
-  Future<void> _check() async {
-    final g = await StoragePermission.granted();
-    if (mounted) setState(() => _granted = g);
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
@@ -43,29 +29,6 @@ class _ConnectionsPageState extends State<ConnectionsPage> {
     return SettingsScaffold(
       title: 'Connections',
       children: [
-        SGroup(
-          label: 'Internal storage',
-          rows: [
-            SRow(
-              icon: IconsaxPlusBroken.shield_tick,
-              title: 'All files access',
-              subtitle: !StoragePermission.needed
-                  ? 'Not needed on this platform'
-                  : (_granted == null
-                        ? 'Checking...'
-                        : (_granted! ? 'Granted' : 'Not granted')),
-              trailing: (StoragePermission.needed && _granted == false)
-                  ? Text('Grant', style: AppText.label.copyWith(color: c.ink))
-                  : null,
-              onTap: (StoragePermission.needed && _granted == false)
-                  ? () async {
-                      await StoragePermission.request();
-                      _check();
-                    }
-                  : null,
-            ),
-          ],
-        ),
         SGroup(
           label: 'Remote connections',
           footer:

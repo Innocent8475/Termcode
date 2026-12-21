@@ -197,7 +197,7 @@ List<_Cmd> _commands(BuildContext context, AppState s) {
       IconsaxPlusBroken.element,
       'Terminal',
       () => openTerminalFlow(context),
-      hint: 'show the terminal tab',
+      hint: 'open a shell session',
     ),
     _Cmd(
       IconsaxPlusBroken.add,

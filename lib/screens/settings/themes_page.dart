@@ -9,7 +9,6 @@ import '../../theme/app_text.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/toast.dart';
-import 'font_picker.dart';
 import 'settings_widgets.dart';
 
 /// Every theme JSON found in assets/themes and TermCode/themes.
@@ -131,8 +130,21 @@ class ThemesPage extends StatelessWidget {
           ],
         ),
         SGroup(
+          label: 'Text size',
+          footer: 'Moves the whole app together - menus, buttons, lists. '
+              'The code editor and terminal keep their own font sizes.',
           rows: [
-            UiFontRow(), // Cabinet Grotesk <-> Sora, applied live
+            SSlider(
+              icon: IconsaxPlusBroken.text,
+              title: 'App text size',
+              value: st.d('textScale'),
+              min: 0.85,
+              max: 1.3,
+              divisions: 9,
+              format: (v) =>
+                  v == 1.0 ? 'Default' : '${((v - 1) * 100).round()}%',
+              onChanged: (v) => s.setSetting('textScale', v),
+            ),
           ],
         ),
         Padding(

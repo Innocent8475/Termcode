@@ -1,12 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Editor: file access for the tree, network for FTP/SFTP/git.
-         The app targets API 28 (so the Ubuntu rootfs in /data/data can be
-         executed), which makes the classic READ/WRITE storage permissions
-         grant full shared-storage access on every Android version; MANAGE
-         keeps "All files access" working on Android 11+. -->
-    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <!-- Network only: FTP/SFTP/git. Storage is the app's own Ubuntu
+         container (no permissions needed) — phone files appear through its
+         ~/storage symlinks, which proot maps into the container. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Keeps the app process (and every proot terminal session in it) alive
          while a terminal is open and the app is backgrounded or swiped away. -->

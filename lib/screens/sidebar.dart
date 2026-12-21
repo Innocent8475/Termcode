@@ -5,7 +5,6 @@ import 'package:re_editor/re_editor.dart';
 import '../config/app_config.dart';
 import '../state/app_state.dart';
 import '../storage/fs_entry.dart';
-import '../storage/permission_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import '../utils/nav.dart';
@@ -89,15 +88,15 @@ class _TabsRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 1),
         children: [
           b(SidebarPanel.files, IconsaxPlusBroken.folder_2),
-          const SizedBox(width: 10),
+          const SizedBox(width: 6),
           b(SidebarPanel.search, IconsaxPlusBroken.search_normal_1),
-          const SizedBox(width: 10),
+          const SizedBox(width: 6),
           b(SidebarPanel.git, IconsaxPlusBroken.code_circle),
-          const SizedBox(width: 10),
+          const SizedBox(width: 6),
           b(SidebarPanel.outline, IconsaxPlusBroken.hierarchy_2),
-          const SizedBox(width: 10),
+          const SizedBox(width: 6),
           b(SidebarPanel.recent, IconsaxPlusBroken.clock),
-          const SizedBox(width: 10),
+          const SizedBox(width: 6),
           RoundButton(
             icon: IconsaxPlusBroken.more,
             onTap: () => _showMore(context, onClose),
@@ -207,11 +206,35 @@ class _FilesPanel extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  s.projectName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppText.bodyMedium.copyWith(color: c.ink),
+                child: Pressable(
+                  scale: 0.98,
+                  semanticLabel: 'Collapse or expand the file tree',
+                  onTap: () {
+                    // the workspace name works like VS Code's explorer
+                    // header: tap collapses the whole tree, tap again
+                    // re-expands the root's children
+                    if (s.expanded.isEmpty) {
+                      s.refresh();
+                      for (final e in s.children(s.root!)) {
+                        if (e.isDir) s.expanded.add(e.path);
+                      }
+                      s.refresh();
+                    } else {
+                      s.collapseAll();
+                    }
+                  },
+                  builder: (_, _) => SizedBox(
+                    height: 34,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        s.projectName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.bodyMedium.copyWith(color: c.ink),
+                      ),
+                    ),
+                  ),
                 ),
               ),
               _HeaderIcon(
@@ -341,7 +364,7 @@ class _TreeRow extends StatelessWidget {
     final selected = !entry.isDir && s.active?.path == entry.path;
     return Pressable(
       scale: 1,
-      onLongPress: () => showEntryMenu(context, entry),
+      onLongPress: () => showEntryMenu(context, entry, closeDrawer: onClose),
       onTap: () async {
         if (entry.isDir) {
           await s.toggleExpanded(entry.path);
@@ -410,7 +433,8 @@ class _TreeRow extends StatelessWidget {
             if (selected || (s.clip?.paths.contains(entry.path) ?? false))
               Pressable(
                 scale: 0.9,
-                onTap: () => showEntryMenu(context, entry),
+                onTap: () =>
+                    showEntryMenu(context, entry, closeDrawer: onClose),
                 builder: (_, _) => Padding(
                   padding: const EdgeInsets.all(10),
                   child: RotatedBox(
@@ -821,11 +845,6 @@ class _RecentPanel extends StatelessWidget {
               final svc = s.serviceForId(r.sourceId);
               if (svc == null) {
                 showToast(context, 'This place is not available.');
-                return;
-              }
-              if (!await StoragePermission.granted()) {
-                if (context.mounted)
-                  showToast(context, 'Grant file access first (Open folder).');
                 return;
               }
               if (context.mounted)

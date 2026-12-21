@@ -7,6 +7,7 @@ import 'package:re_editor/re_editor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_config.dart';
+import '../config/app_paths.dart';
 import '../config/config_service.dart';
 import '../preview/preview_server.dart';
 import '../storage/file_service.dart';
@@ -16,7 +17,6 @@ import '../storage/fs_entry.dart';
 import '../storage/local_file_service.dart';
 import '../storage/memory_file_service.dart';
 import '../storage/models.dart';
-import '../storage/permission_service.dart';
 import '../storage/transfer.dart';
 
 import 'dart:io';
@@ -27,6 +27,7 @@ import '../terminal/term_session.dart';
 import '../terminal/ubuntu_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
+import '../utils/format_dart.dart';
 import '../theme/app_theme.dart';
 import '../utils/color_swatch_span.dart';
 import '../utils/paths.dart';
@@ -165,6 +166,7 @@ class AppState extends ChangeNotifier {
         'tabSize': cfg.val('editor', 'tabSize', 2),
       },
     );
+    Settings.retryRemote = settings.b('retryRemote');
     final s = AppState._(prefs, cfg, loaded.themes, loaded.errors, settings);
     s._loadConnections();
     s._loadRecents();
@@ -212,6 +214,32 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The on-disk path of the editable app config (null when unavailable).
+  String get appConfigPath => '${AppPaths.configDir}/app_config.json';
+
+  /// Opens the app's config folder as the project and the config.json in
+  /// the editor: saving it writes the file, and the app applies it live on
+  /// every save (Settings > About > Edit config.json).
+  Future<void> openConfigInEditor() async {
+    if (!AppPaths.available) return;
+    final cfgDir = LocalFileService(
+      rootPath: '${AppPaths.root}/config',
+      id: 'appconfig',
+      label: 'Config',
+    );
+    await openProject(cfgDir, AppPaths.configDir);
+    await openFile(appConfigPath, preview: false);
+  }
+
+  /// Puts the bundled default config back (a copy is re-created on next
+  /// start when missing — ConfigService writes it on first load).
+  Future<void> resetConfig() async {
+    if (!AppPaths.available) return;
+    final f = File('${AppPaths.configDir}/app_config.json');
+    if (f.existsSync()) f.deleteSync();
+    await reloadConfig();
+  }
+
   Future<void> reloadConfig() async {
     final l = await ConfigService.load();
     config = l.config;
@@ -220,19 +248,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Switch the global UI font (Cabinet Grotesk / Sora): writes it into the
-  /// config and re-derives every style that reads it - hot, no restart.
-  void setUiFont(String family) {
-    final fonts = (config.raw['fonts'] as Map?)?.cast<String, dynamic>() ?? {};
-    fonts['ui'] = family;
-    config.raw['fonts'] = fonts;
-    AppText.configure(ui: family, monoFont: settings.s('editorFont'));
-    notifyListeners();
-  }
-
   void setSetting(String key, Object value) {
     settings.set(key, value);
     _applyTermSetting(key, value);
+    if (key == 'textScale') {
+      AppText.setScale(value is num ? value.toDouble() : 1.0);
+    }
+    if (key == 'retryRemote') {
+      Settings.retryRemote = value is bool && value;
+    }
     notifyListeners();
   }
 
@@ -243,7 +267,6 @@ class AppState extends ChangeNotifier {
 
   // ---------------------------------------------------------------- sources
   final List<FtpConnection> connections = [];
-  LocalFileService? _local;
   LocalFileService? _ubuntuFs;
   final Map<String, FileService> _ftp = {};
   MemoryFileService? _demo;
@@ -286,18 +309,12 @@ class AppState extends ChangeNotifier {
 
   List<StorageSource> get sources => [
     if (realStorage) ...[
-      const StorageSource(
-        id: 'internal',
-        kind: SourceKind.internal,
-        label: 'Internal storage',
-        subtitle: '/storage/emulated/0',
-      ),
       StorageSource(
         id: 'ubuntu',
         kind: SourceKind.ubuntu,
         label: 'Ubuntu',
         subtitle: ubuntu.ready
-            ? 'The whole system (/) · only this app can see it'
+            ? 'Your phone files at ~/storage, the whole system included'
             : 'Not installed — open the terminal to set it up',
       ),
     ] else
@@ -320,8 +337,6 @@ class AppState extends ChangeNotifier {
 
   FileService serviceFor(StorageSource s) {
     switch (s.kind) {
-      case SourceKind.internal:
-        return _local ??= LocalFileService();
       case SourceKind.ubuntu:
         // Browses the whole container from its / — every folder the
         // terminal can reach (bin, etc, home, …), not just the home folder.
@@ -416,6 +431,7 @@ class AppState extends ChangeNotifier {
   bool toolsOpen = false;
   final Map<String, List<FsEntry>> _dirs = {};
   final Set<String> expanded = {};
+  Timer? _stashTimer;
   final Set<String> loadingDirs = {};
   final Map<String, String> dirErrors = {};
   List<String>? _fileIndex;
@@ -441,7 +457,7 @@ class AppState extends ChangeNotifier {
     _preview?.stop();
     _preview = null;
     _addRecent(service, path);
-    _saveSession();
+    _saveSession(); // also stashes this workspace's dirty buffers
     notifyListeners();
     refreshGitBadge();
     await loadDir(path);
@@ -656,6 +672,9 @@ class AppState extends ChangeNotifier {
         tab.dirty = d;
         notifyListeners();
       }
+      // debounce the stash: every keystroke would hammer SharedPreferences
+      _stashTimer?.cancel();
+      _stashTimer = Timer(const Duration(seconds: 2), _stashBuffers);
     });
     if (settings.b('autoSave')) {
       tab.autosave?.cancel();
@@ -731,6 +750,9 @@ class AppState extends ChangeNotifier {
   Future<void> saveTab(EditorTab tab) async {
     if (tab.isMedia) return; // nothing to save in a viewer tab
     var text = tab.controller.text;
+    if (settings.b('formatOnSave') && tab.ext == 'dart') {
+      text = reindent(text, tab: settings.i('tabSize'));
+    }
     if (settings.b('trimTrailing')) {
       text = text
           .split('\n')
@@ -744,7 +766,11 @@ class AppState extends ChangeNotifier {
     if (text != tab.controller.text) tab.controller.text = text;
     tab.savedText = text;
     tab.dirty = false;
+    _stashTimer?.cancel();
+    _stashBuffers(); // saved: the stash entry for this file is dropped
     _preview?.bump();
+    // The app config, edited in place: saving applies it immediately
+    if (tab.path == '$appConfigPath') await reloadConfig();
     notifyListeners();
   }
 
@@ -821,13 +847,35 @@ class AppState extends ChangeNotifier {
   Future<void> duplicate(String path) async {
     final dir = dirName(path);
     final name = await uniqueName(dir, baseName(path), copySuffix: true);
-    await fs!.copy(path, joinPath(dir, name));
+    final dest = joinPath(dir, name);
+    await fs!.copy(path, dest);
+    _dirs.removeWhere((k, _) => k == dest);
     await refresh(dir);
   }
 
   void copyToClipboard(List<String> paths, {required bool cut}) {
-    clip = FileClipboard(paths, cut, fs!);
+    clip = FileClipboard(List.of(paths), cut, fs!);
     notifyListeners();
+  }
+
+  /// Drops clipboard entries whose source is gone (deleted or moved by
+  /// anything since the copy/cut). Called before a paste resolves names,
+  /// so one stale path can not abort the whole paste with a thrown stat.
+  Future<void> pruneClipboard() async {
+    final c = clip;
+    if (c == null) return;
+    final alive = <String>[];
+    for (final p in c.paths) {
+      if (await c.service.exists(p)) alive.add(p);
+    }
+    if (alive.length != c.paths.length) {
+      if (alive.isEmpty) {
+        clip = null;
+      } else {
+        clip = FileClipboard(alive, c.cut, c.service);
+      }
+      notifyListeners();
+    }
   }
 
   /// True while [path] sits on the clipboard from a cut — lists dim it so
@@ -842,46 +890,68 @@ class AppState extends ChangeNotifier {
   Future<int> pasteInto(FileService to, String dir) => _pasteInto(to, dir);
 
   Future<int> _pasteInto(FileService to, String dir) async {
+    await pruneClipboard();
     final c = clip;
     if (c == null) return 0;
     final inProject = identical(to, fs);
+    final done = <String>[]; // sources fully handled, for clipboard cleanup
+    final failed = <String, Object>{}; // what broke and why (toast later)
     var n = 0;
     for (final p in c.paths) {
       if (c.cut && isInside(dir, p)) {
-        throw FsException('Cannot move a folder into itself.');
+        // a folder can not move into itself - skip it, keep pasting the rest
+        failed[p] = FsException('Cannot move a folder into itself.');
+        continue;
       }
       // a cut into the folder the items already live in is a no-op, not a
       // rename to "name copy"
       if (c.cut && identical(c.service, to) && dirName(p) == dir) {
+        done.add(p);
         n++;
         continue;
       }
-      final name = await _uniqueNameIn(to, dir, baseName(p));
-      final dest = joinPath(dir, name);
-      final same = identical(c.service, to);
-      if (c.cut) {
-        if (same) {
-          await to.move(p, dest);
-          if (inProject) closeTabsUnder(p);
+      try {
+        final name = await _uniqueNameIn(to, dir, baseName(p));
+        final dest = joinPath(dir, name);
+        final same = identical(c.service, to);
+        if (c.cut) {
+          if (same) {
+            await to.move(p, dest);
+            if (inProject) closeTabsUnder(p);
+          } else {
+            // copy first, delete only on success - a failed transfer must
+            // never destroy the source halfway
+            await copyAcross(c.service, p, to, dest);
+            await c.service.delete(p);
+          }
+        } else if (same) {
+          await to.copy(p, dest);
         } else {
           await copyAcross(c.service, p, to, dest);
-          await c.service.delete(p);
         }
-      } else if (same) {
-        await to.copy(p, dest);
-      } else {
-        await copyAcross(c.service, p, to, dest);
+        done.add(p);
+        n++;
+      } on FsException catch (err) {
+        failed[p] = err;
       }
-      n++;
+    }
+    if (failed.isNotEmpty) {
+      throw FsException(
+        '${n == 0 ? 'Nothing' : '$n of ${c.paths.length} items'} pasted. '
+        '${failed.values.first}',
+      );
     }
     if (c.cut) {
+      // keep the sources that failed on the clipboard; drop the pasted ones
+      clip = failed.isEmpty
+          ? null
+          : FileClipboard(failed.keys.toList(), true, c.service);
       if (identical(c.service, fs)) {
-        for (final p in c.paths) {
+        for (final p in done) {
           _dirs.removeWhere((k, _) => isInside(k, p));
           await refresh(dirName(p));
         }
       }
-      clip = null;
     }
     if (inProject) {
       expanded.add(dir);
@@ -1033,6 +1103,15 @@ class AppState extends ChangeNotifier {
 
   int _termCounter = 0;
 
+  /// True while a newTerminal() is in flight (its await happens before the
+  /// session joins [terms]). Guards the "first open" race: the view mount
+  /// used to see terms.isEmpty and started a SECOND shell next to the one
+  /// toggleTerminal had already started but not yet added.
+  bool _termStarting = false;
+
+  /// The in-flight guard above, exposed for the view's mount check.
+  bool get termStarting => _termStarting;
+
   TermSession? get currentTerm =>
       activeTerm >= 0 && activeTerm < terms.length ? terms[activeTerm] : null;
 
@@ -1048,6 +1127,19 @@ class AppState extends ChangeNotifier {
     bool showWelcome = true,
   }) async {
     if (!ubuntu.ready) return null;
+    if (_termStarting || terms.isNotEmpty && _termStarting) return null;
+    _termStarting = true;
+    try {
+      return await _startSession(cwd: cwd, showWelcome: showWelcome);
+    } finally {
+      _termStarting = false;
+    }
+  }
+
+  Future<TermSession?> _startSession({
+    String? cwd,
+    required bool showWelcome,
+  }) async {
     await ubuntu.ensureAndroidGroups();
     ubuntu.ensureStorageLinks();
     final t = TermSession(
@@ -1063,6 +1155,8 @@ class AppState extends ChangeNotifier {
           : ubuntu.home,
       env: ubuntu.prootEnv(),
     );
+    // The welcome text prints on explicitly requested shells only; the
+    // plain "Terminal" open starts at a bare prompt, no banner.
     if (showWelcome) t.terminal.write(ubuntu.welcome);
     t.addListener(_onTermChanged);
     terms.add(t);
@@ -1129,7 +1223,7 @@ class AppState extends ChangeNotifier {
   /// or a container reinstall.
   void toggleTerminal([bool? open]) {
     final on = open ?? !showTermTab;
-    if (on && terms.isEmpty) newTerminal();
+    if (on && terms.isEmpty) newTerminal(showWelcome: false);
     showTermTab = on;
     notifyListeners();
   }
@@ -1212,11 +1306,83 @@ class AppState extends ChangeNotifier {
       jsonEncode({
         's': fs!.id,
         'r': root,
-        // only tabs that earned their place: previews were never touched
-        't': tabs.where((t) => !t.preview).map((t) => t.path).toList(),
         'a': activeIndex,
+        // only tabs that earned their place: previews were never touched
+        't': [
+          for (final t in tabs.where((t) => !t.preview && !t.isMedia))
+            {
+              'p': t.path,
+              'c': _cursorOf(t),
+              // an unsaved buffer survives the app being killed and the
+              // workspace being switched: the text rides along with the
+              // session, keyed under the file's path
+              if (t.dirty) 'd': t.controller.text,
+            },
+        ],
+        'm': [
+          for (final t in tabs.where((t) => !t.preview && t.isMedia))
+            t.path,
+        ],
       }),
     );
+    _stashBuffers();
+  }
+
+  String _cursorOf(EditorTab t) {
+    final s = t.controller.selection;
+    final collapsed = s.baseIndex == s.extentIndex &&
+        s.base.offset == s.extent.offset;
+    final i = collapsed ? s.baseIndex : s.extentIndex;
+    return '$i:${collapsed ? s.base.offset : s.extent.offset}';
+  }
+
+  /// Unsaved buffers of the CURRENT project, stashed per workspace so a
+  /// switch away and back loses nothing ("tradeoffs" the user reported).
+  void _stashBuffers() {
+    if (fs == null || root == null) return;
+    final dirty = <String, String>{};
+    for (final t in tabs) {
+      if (!t.isMedia && t.dirty) dirty[t.path] = t.controller.text;
+    }
+    final key = 'buffers:${fs!.id}';
+    Map<String, dynamic> all;
+    if (dirty.isEmpty && prefs.getString(key) == null) return;
+    try {
+      all = Map<String, dynamic>.from(
+        jsonDecode(prefs.getString(key) ?? '{}') as Map,
+      );
+    } catch (_) {
+      all = {};
+    }
+    // drop the entries of THIS project, keep every other workspace's
+    for (final p in tabs.where((t) => !t.isMedia).map((t) => t.path)) {
+      all.remove(p);
+    }
+    all.addAll(dirty);
+    prefs.setString(key, jsonEncode(all));
+  }
+
+  /// The stashed unsaved buffer for [path], if any, removed from the stash
+  /// (it now lives in the open tab again).
+  String? _takeStashed(String path) {
+    for (final k in prefs.getKeys()) {
+      if (!k.startsWith('buffers:')) continue;
+      final raw = prefs.getString(k);
+      if (raw == null) continue;
+      try {
+        final m = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        final v = m.remove(path);
+        if (v != null) {
+          if (m.isEmpty) {
+            prefs.remove(k);
+          } else {
+            prefs.setString(k, jsonEncode(m));
+          }
+          return v as String;
+        }
+      } catch (_) {}
+    }
+    return null;
   }
 
   Future<void> restoreSession() async {
@@ -1226,18 +1392,56 @@ class AppState extends ChangeNotifier {
         final j = jsonDecode(raw) as Map;
         final svc = serviceForId(j['s'] as String);
         final r = j['r'] as String;
-        if (svc != null &&
-            (svc is! LocalFileService || await StoragePermission.granted())) {
+        if (svc != null && settings.b('rememberFolder')) {
           if (await svc.exists(r)) {
             await openProject(svc, r);
-            final paths = (j['t'] as List).cast<String>();
-            for (final p in paths) {
-              try {
-                await openFile(p, preview: false); // restored = permanent
-              } catch (_) {}
+            if (settings.b('rememberFiles')) {
+              // v21 session: full tab descriptors with cursors + buffers
+              final files = ((j['t'] as List?) ?? const [])
+                  .whereType<Map>()
+                  .toList();
+              if (files.isNotEmpty) {
+                for (final t in files) {
+                  final p = t['p'] as String;
+                  try {
+                    final tab = await openFile(p, preview: false);
+                    final stashed = _takeStashed(p);
+                    if (stashed != null) {
+                      // unsaved edits survived the app being killed:
+                      // put them back and keep the tab dirty
+                      tab.controller.text = stashed;
+                      tab.savedText = await _readOr(stashed, p);
+                      tab.dirty = true;
+                      _onEdited(tab);
+                    }
+                    final c = (t['c'] as String?)?.split(':');
+                    if (c != null && c.length == 2) {
+                      tab.controller.selection = CodeLineSelection.collapsed(
+                        index: int.tryParse(c[0]) ?? 0,
+                        offset: int.tryParse(c[1]) ?? 0,
+                      );
+                    }
+                  } catch (_) {}
+                }
+                // media tabs ride along as plain paths
+                for (final p in ((j['m'] as List?) ?? const [])
+                    .whereType<String>()) {
+                  try {
+                    await openFile(p, preview: false);
+                  } catch (_) {}
+                }
+              } else {
+                // older session: plain path list
+                final paths = (j['t'] as List).cast<String>();
+                for (final p in paths) {
+                  try {
+                    await openFile(p, preview: false);
+                  } catch (_) {}
+                }
+              }
+              final a = (j['a'] as num?)?.toInt() ?? -1;
+              if (a >= 0 && a < tabs.length) setActive(a);
             }
-            final a = (j['a'] as num?)?.toInt() ?? -1;
-            if (a >= 0 && a < tabs.length) setActive(a);
             return;
           }
         }
@@ -1248,6 +1452,15 @@ class AppState extends ChangeNotifier {
       await openProject(demo, '/demo/hello_app');
       await expandAndOpen('/demo/hello_app/lib/main.dart');
     }
+  }
+
+  /// The on-disk text for the restored-dirty baseline, or the stashed text
+  /// when the file vanished (still editable, still marked dirty).
+  Future<String> _readOr(String stashed, String path) async {
+    try {
+      if (fs != null && await fs!.exists(path)) return await fs!.readText(path);
+    } catch (_) {}
+    return stashed;
   }
 
   Future<void> expandAndOpen(String path) async {

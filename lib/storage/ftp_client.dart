@@ -441,12 +441,18 @@ class FtpClient {
       }
       final type = (m['type'] ?? '').toLowerCase();
       if (type == 'cdir' || type == 'pdir') continue;
+      // "os.unix" facts carry the entry's raw mode: S_IFLNK (0xA000 = a
+      // symlink) means the entry is a link — open it like a folder (the
+      // LIST parser below already treats links as dirs).
+      final mode = int.tryParse(m['unix.mode'] ?? '', radix: 16);
+      final isLink = mode != null && (mode & 0xF000) == 0xA000;
       out.add(
         FsEntry(
           path: '$base$name',
           name: name,
-          isDir: type == 'dir',
+          isDir: type == 'dir' || isLink,
           size: int.tryParse(m['size'] ?? ''),
+          isSymlink: isLink,
           modified: _parseTime(m['modify']),
         ),
       );
@@ -489,6 +495,7 @@ class FtpClient {
           name: name,
           isDir: m.group(1) == 'd' || isLink,
           size: int.tryParse(m.group(2)!),
+          isSymlink: isLink,
         ),
       );
     }

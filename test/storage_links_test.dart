@@ -59,17 +59,17 @@ void main() {
     expect(UbuntuService.instance.home, endsWith('rootfs/home/dev'));
   });
 
-  test('welcome text: version, root login, plain apt, no sudo', () {
+  test('welcome text: the v21 layout, no fake prompt, no sudo', () {
     final w = UbuntuService.instance.welcome;
-    expect(w, contains('Welcome to Ubuntu 24.04.5 LTS in TermCode!'));
-    expect(w, contains('You are logged in as root — apt just works.'));
-    expect(w, contains('apt update'));
+    expect(w, contains('Welcome to Ubuntu in TermCode!'));
+    expect(w, contains('Working with packages:'));
+    expect(w, contains('apt update && apt upgrade'));
     expect(w, contains('apt install git nano curl'));
-    expect(w, contains('apt install python3 nodejs'));
+    expect(w, contains('apt install python3'));
     expect(w, contains('apt search <query>'));
     expect(w, contains('apt remove <package>'));
     expect(w, contains('cd ~/storage/downloads'));
-    expect(w, contains(r'root@ubuntu:~$')); // the example prompt line
+    expect(w, isNot(contains(r'root@ubuntu:~$'))); // no fake prompt line
     expect(w, isNot(contains('sudo')));
   });
 

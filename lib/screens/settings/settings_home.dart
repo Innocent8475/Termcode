@@ -348,65 +348,28 @@ class _SettingsHomeState extends State<SettingsHome> {
     final s = AppScope.of(context);
     final c = context.c;
 
-    // ---- search results: live switches and links to the real pages ----
+    // ---- search: the bar stays while the results list under it updates
+    // on every keystroke; X inside the field clears ----
     final q = _q.trim().toLowerCase();
-    if (q.isNotEmpty) {
-      final hits = _entries
-          .where(
-            (e) =>
-                e.title.toLowerCase().contains(q) ||
-                (e.subtitle?.toLowerCase().contains(q) ?? false) ||
-                e.keywords.toLowerCase().contains(q) ||
-                e.page.toLowerCase().contains(q),
-          )
-          .toList();
-      return SettingsScaffold(
-        title: 'Settings',
-        children: [
-          if (hits.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  'No settings match "$_q"',
-                  style: AppText.small.copyWith(color: c.muted),
-                ),
-              ),
-            )
-          else
-            SGroup(
-              label: '${hits.length} result${hits.length == 1 ? '' : 's'}',
-              rows: [
-                for (final e in hits)
-                  if (e.toggleKey != null)
-                    SToggle(
-                      icon: e.icon,
-                      title: e.title,
-                      subtitle: '${e.subtitle ?? ''} · ${e.page}'.trim(),
-                      value: s.settings.b(e.toggleKey!),
-                      onChanged: (v) => s.setSetting(e.toggleKey!, v),
-                    )
-                  else
-                    SNav(
-                      icon: e.icon,
-                      title: e.title,
-                      subtitle: e.subtitle != null
-                          ? '${e.subtitle} · ${e.page}'
-                          : e.page,
-                      onTap: () => _openPage(e.page),
-                    ),
-              ],
-            ),
-        ],
-      );
-    }
+    final hits = q.isEmpty
+        ? null
+        : _entries
+              .where(
+                (e) =>
+                    e.title.toLowerCase().contains(q) ||
+                    (e.subtitle?.toLowerCase().contains(q) ?? false) ||
+                    e.keywords.toLowerCase().contains(q) ||
+                    e.page.toLowerCase().contains(q),
+              )
+              .toList();
 
-    // ---- default: search bar + the page index ----
     return SettingsScaffold(
       title: 'Settings',
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+          // the search bar spans EXACTLY the settings cards' width: no
+          // side padding of its own, it is a card
+          padding: const EdgeInsets.fromLTRB(0, 16, 0, 6),
           child: Container(
             height: 46,
             padding: const EdgeInsets.only(left: 16, right: 8),
@@ -459,6 +422,42 @@ class _SettingsHomeState extends State<SettingsHome> {
             ),
           ),
         ),
+        if (hits != null) ...[
+          if (hits.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: Center(
+                child: Text(
+                  'No settings match "$_q"',
+                  style: AppText.small.copyWith(color: c.muted),
+                ),
+              ),
+            )
+          else
+            SGroup(
+              label: '${hits.length} result${hits.length == 1 ? '' : 's'}',
+              rows: [
+                for (final e in hits)
+                  if (e.toggleKey != null)
+                    SToggle(
+                      icon: e.icon,
+                      title: e.title,
+                      subtitle: '${e.subtitle ?? ''} · ${e.page}'.trim(),
+                      value: s.settings.b(e.toggleKey!),
+                      onChanged: (v) => s.setSetting(e.toggleKey!, v),
+                    )
+                  else
+                    SNav(
+                      icon: e.icon,
+                      title: e.title,
+                      subtitle: e.subtitle != null
+                          ? '${e.subtitle} · ${e.page}'
+                          : e.page,
+                      onTap: () => _openPage(e.page),
+                    ),
+              ],
+            ),
+        ] else ...[
         SGroup(
           rows: [
             SNav(
@@ -506,6 +505,7 @@ class _SettingsHomeState extends State<SettingsHome> {
             ),
           ],
         ),
+        ],
       ],
     );
   }
@@ -623,6 +623,13 @@ class EditorSettingsPage extends StatelessWidget {
               onChanged: (v) => s.setSetting('folding', v),
             ),
             SToggle(
+              icon: IconsaxPlusBroken.textalign_left,
+              title: 'Indent guides',
+              subtitle: 'Vertical lines at each indent level',
+              value: st.b('indentGuides'),
+              onChanged: (v) => s.setSetting('indentGuides', v),
+            ),
+            SToggle(
               icon: IconsaxPlusBroken.minus,
               title: 'Highlight current line',
               value: st.b('highlightLine'),
@@ -682,6 +689,13 @@ class EditorSettingsPage extends StatelessWidget {
               subtitle: 'Save shortly after you stop typing',
               value: st.b('autoSave'),
               onChanged: (v) => s.setSetting('autoSave', v),
+            ),
+            SToggle(
+              icon: IconsaxPlusBroken.magicpen,
+              title: 'Format on save',
+              subtitle: 'Re-indent Dart files when saving',
+              value: st.b('formatOnSave'),
+              onChanged: (v) => s.setSetting('formatOnSave', v),
             ),
             SToggle(
               icon: IconsaxPlusBroken.eraser,
@@ -755,6 +769,45 @@ class FilesSettingsPage extends StatelessWidget {
               subtitle: 'Reopen the folder and tabs on launch',
               value: st.b('restoreSession'),
               onChanged: (v) => s.setSetting('restoreSession', v),
+            ),
+            SToggle(
+              icon: IconsaxPlusBroken.document_favorite,
+              title: 'Remember opened files',
+              subtitle: 'Reopen the files that were open last time',
+              value: st.b('rememberFiles'),
+              onChanged: (v) => s.setSetting('rememberFiles', v),
+            ),
+            SToggle(
+              icon: IconsaxPlusBroken.folder_favorite,
+              title: 'Remember opened folder',
+              subtitle: 'Reopen the folder from the previous session',
+              value: st.b('rememberFolder'),
+              onChanged: (v) => s.setSetting('rememberFolder', v),
+            ),
+          ],
+        ),
+        SGroup(
+          label: 'Remote connections',
+          footer: 'Applies to FTP, FTPS and SFTP transfers.',
+          rows: [
+            SToggle(
+              icon: IconsaxPlusBroken.refresh_circle,
+              title: 'Retry when a transfer fails',
+              subtitle: 'One automatic retry after a failed operation',
+              value: st.b('retryRemote'),
+              onChanged: (v) => s.setSetting('retryRemote', v),
+            ),
+          ],
+        ),
+        SGroup(
+          label: 'App',
+          rows: [
+            SToggle(
+              icon: IconsaxPlusBroken.logout,
+              title: 'Confirm before exiting',
+              subtitle: 'Ask when back closes the app',
+              value: st.b('confirmExit'),
+              onChanged: (v) => s.setSetting('confirmExit', v),
             ),
           ],
         ),
@@ -904,6 +957,13 @@ class TerminalSettingsPage extends StatelessWidget {
               subtitle: 'Esc, Tab, Ctrl, arrows and symbols',
               value: st.b('termExtraKeys'),
               onChanged: (v) => s.setSetting('termExtraKeys', v),
+            ),
+            SToggle(
+              icon: IconsaxPlusBroken.close_circle,
+              title: 'Confirm before closing a session',
+              subtitle: 'Ask when a shell is about to stop',
+              value: st.b('confirmCloseTerminal'),
+              onChanged: (v) => s.setSetting('confirmCloseTerminal', v),
             ),
           ],
         ),
@@ -1138,8 +1198,19 @@ class AboutPage extends StatelessWidget {
         SGroup(
           label: 'Config files',
           footer:
-              'Edit config/app_config.json and add theme JSON files in:\n${AppPaths.root}',
+              'The config file applies live: saving it in the editor reloads '
+              'every theme and setting it defines. Theme JSON files live '
+              'beside it.\n${AppPaths.root}',
           rows: [
+            SRow(
+              icon: IconsaxPlusBroken.edit_2,
+              title: 'Edit config.json',
+              subtitle: 'Open it in the editor, change, save',
+              onTap: () => guard(
+                context,
+                () => s.openConfigInEditor(),
+              ),
+            ),
             SRow(
               icon: IconsaxPlusBroken.refresh,
               title: 'Reload config and themes',
@@ -1147,6 +1218,26 @@ class AboutPage extends StatelessWidget {
               onTap: () async {
                 await s.reloadConfig();
                 if (context.mounted) showToast(context, 'Reloaded');
+              },
+            ),
+            SRow(
+              icon: IconsaxPlusBroken.refresh_circle,
+              title: 'Reset config to defaults',
+              subtitle: 'Deletes app_config.json, the default returns',
+              danger: true,
+              onTap: () async {
+                final ok = await confirmDialog(
+                  context,
+                  title: 'Reset config.json?',
+                  message: 'The default config is restored. Custom theme '
+                      'JSON files stay untouched.',
+                  confirmLabel: 'Reset',
+                  destructive: true,
+                );
+                if (ok) {
+                  await s.resetConfig();
+                  if (context.mounted) showToast(context, 'Config reset');
+                }
               },
             ),
           ],

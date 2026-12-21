@@ -1,7 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config/app_config.dart';
+import '../state/app_state.dart';
 import '../theme/app_colors.dart';
+import '../widgets/sheets.dart';
 import 'editor_view.dart';
 import 'sidebar.dart';
 
@@ -15,6 +18,7 @@ class WorkspaceScreen extends StatefulWidget {
 
 class _WorkspaceScreenState extends State<WorkspaceScreen>
     with SingleTickerProviderStateMixin {
+  bool _confirmingExit = false;
   late final AnimationController _t = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 260),
@@ -57,9 +61,35 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       builder: (context, _) {
         final t = _t.value;
         return PopScope(
-          canPop: t == 0,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop) _close();
+          canPop: t == 0 && !_confirmingExit,
+          onPopInvokedWithResult: (didPop, _) async {
+            if (didPop) return;
+            if (t > 0) {
+              _close();
+              return;
+            }
+            // back at the root: ask once before killing the app — the
+            // terminal sessions (and any unsaved work) die with it
+            final app = AppScope.read(context);
+            if (!app.settings.b('confirmExit')) {
+              SystemNavigator.pop();
+              return;
+            }
+            _confirmingExit = true;
+            final ok = await confirmDialog(
+              context,
+              title: 'Exit TermCode?',
+              message: app.terms.any((x) => x.alive)
+                  ? 'Terminal sessions stop running. Unsaved files stay '
+                      'stashed and come back on the next start.'
+                  : 'Unsaved files stay stashed and come back on the next '
+                      'start.',
+              confirmLabel: 'Exit',
+              destructive: true,
+            );
+            _confirmingExit = false;
+            if (!context.mounted) return;
+            if (ok) SystemNavigator.pop();
           },
           child: Scaffold(
             backgroundColor: c.bg,

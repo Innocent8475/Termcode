@@ -1,7 +1,7 @@
 name: termcode
 description: A mobile code editor for Android storage, FTP, SFTP and Ubuntu.
 publish_to: none
-version: 0.9.3+16
+version: 0.9.5+18
 
 environment:
   sdk: ^3.13.0
@@ -21,7 +21,6 @@ dependencies:
   markdown: ^7.3.0
   material_ui: ^1.10.0
   path_provider: ^2.1.5
-  permission_handler: ^12.0.1
   # Vendored fork of re_editor 0.10.0 (packages/re_editor): adds a
   # fontWeight field to CodeEditorStyle. Upstream has none.
   re_editor:
@@ -54,21 +53,11 @@ flutter:
     - assets/changelog.md
 
   fonts:
-    # UI fonts (Sora: SIL OFL 1.1, via Google Fonts). Pick one in
-    # Settings > Appearance.
+    # UI font (Cabinet Grotesk, the one face of the app).
     - family: CabinetGrotesk
       fonts:
         - asset: assets/fonts/CabinetGrotesk-Medium.otf
           weight: 500
-    - family: Sora
-      fonts:
-        - asset: assets/fonts/Sora-Regular.ttf
-        - asset: assets/fonts/Sora-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/Sora-SemiBold.ttf
-          weight: 600
-        - asset: assets/fonts/Sora-Bold.ttf
-          weight: 700
     # Code fonts (bundled, open licences). Pick one in Settings > Editor.
     - family: JetBrainsMono
       fonts:

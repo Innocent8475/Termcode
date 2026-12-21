@@ -915,30 +915,21 @@ case "$-" in *i*)
     return gids;
   }
 
-  /// The welcome text shown once per terminal session.
   /// The welcome text shown once per terminal session — plain lines in the
-  /// user's specified wording and layout, with a bold header and dim/colored
+  /// user's specified wording and layout, with a bold header and colored
   /// accents that keep it readable on the terminal background.
   String get welcome {
-    const b = '\x1b[1m', d = '\x1b[1;34m', r = '\x1b[0m', m = '\x1b[2m';
-    return '${b}Welcome to Ubuntu $ubuntuVersion LTS in TermCode!$r\r\n'
-        'You are logged in as root — apt just works.\r\n'
+    const b = '\x1b[1m', d = '\x1b[1;36m', r = '\x1b[0m';
+    return '${b}Welcome to Ubuntu in TermCode!$r\r\n'
         '\r\n'
-        'Your phone storage: $d~/storage$r also $d/sdcard$r\r\n'
-        'The editor and this terminal use the\r\n'
-        'same files — drop scripts in $d~/bin$r to run them from anywhere.\r\n'
+        '${b}Working with packages:$r\r\n'
         '\r\n'
-        'Get started:\r\n'
-        '\r\n'
-        'First run:  ${d}apt update$r\r\n'
+        'Update:     ${d}apt update && apt upgrade$r\r\n'
         'Tools:      ${d}apt install git nano curl$r\r\n'
-        'Languages:  ${d}apt install python3 nodejs$r\r\n'
+        'Languages:  ${d}apt install python3$r\r\n'
         'Search:     ${d}apt search <query>$r\r\n'
         'Remove:     ${d}apt remove <package>$r\r\n'
-        'Your files: ${d}cd ~/storage/downloads$r\r\n'
-        '\r\n'
-        "${m}root@ubuntu:~\$$r\r\n"
-        '\r\n';
+        'Your files: ${d}cd ~/storage/downloads$r\r\n';
   }
 
   /// Wipes the container (used from settings).

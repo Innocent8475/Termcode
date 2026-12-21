@@ -30,6 +30,7 @@ Future<void> main() async {
     ui: state.config.uiFont,
     monoFont: state.settings.s('editorFont'),
   );
+  AppText.setScale(state.settings.d('textScale'));
   runApp(TermCodeApp(state: state));
   state.restoreSession();
 }
@@ -69,6 +70,7 @@ class _TermCodeAppState extends State<TermCodeApp> with WidgetsBindingObserver {
             ui: s.config.uiFont,
             monoFont: s.settings.s('editorFont'),
           );
+          AppText.setScale(s.settings.d('textScale'));
           final platform =
               WidgetsBinding.instance.platformDispatcher.platformBrightness;
           final def = s.themeFor(platform);

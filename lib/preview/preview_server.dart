@@ -117,8 +117,13 @@ class PreviewServer {
   /// to every page of this preview until switched off.
   static const _eruda =
       "<script>(function(){try{if(sessionStorage.getItem('__eruda')==='1'){"
-      "var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/eruda@3/eruda.min.js';"
+      "var s=document.createElement('script');"
+      "s.src='https://cdn.jsdelivr.net/npm/eruda@3.4.1/eruda.min.js';"
       "s.onload=function(){eruda.init();};"
+      "s.onerror=function(){setTimeout(function(){var r=document.createElement('script');"
+      "r.src='https://cdn.jsdelivr.net/npm/eruda@3/eruda.min.js';"
+      "r.onload=function(){eruda.init();};"
+      "(document.head||document.documentElement).appendChild(r);},800);};"
       "(document.head||document.documentElement).appendChild(s);}}catch(e){}})();</script>";
 
   String _inject(String html) {

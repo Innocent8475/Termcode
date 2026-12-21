@@ -7,6 +7,7 @@ import 'package:dartssh2/dartssh2.dart';
 
 import 'file_service.dart';
 import 'fs_entry.dart';
+import 'retry.dart';
 
 /// One SSH connection to a server, shared by the SFTP service.
 class SshConnection {
@@ -258,14 +259,27 @@ class SftpFileService implements FileService {
     final out = <FsEntry>[];
     for (final n in names) {
       if (n.filename == '.' || n.filename == '..') continue;
-      final isDir = n.attr.isDirectory || n.longname.startsWith('d');
+      var isDir = n.attr.isDirectory || n.longname.startsWith('d');
+      final isLink = n.longname.startsWith('l');
+      if (isLink && !isDir) {
+        // A symlink's readdir attrs describe the LINK, not its target —
+        // so a folder reached through a link looks like a file and refuses
+        // to open. Follow the link: stat() resolves the target by default.
+        try {
+          final t = await s.stat('$base${n.filename}');
+          isDir = t.isDirectory;
+        } catch (_) {
+          // broken link: keep it as a file — opening it fails with a
+          // clear message instead of silently hiding it
+        }
+      }
       out.add(
         FsEntry(
           path: '$base${n.filename}',
           name: n.filename,
           isDir: isDir,
           size: n.attr.size,
-          isSymlink: n.longname.startsWith('l'),
+          isSymlink: isLink,
           modified: n.attr.modifyTime == null
               ? null
               : DateTime.fromMillisecondsSinceEpoch(n.attr.modifyTime! * 1000),
@@ -279,12 +293,16 @@ class SftpFileService implements FileService {
   @override
   Future<FsEntry?> stat(String path) => _run((s) async {
     try {
-      final a = await s.stat(path);
+      final a = await s.stat(path, followLink: false);
+      final resolved = a.isSymbolicLink
+          ? await s.stat(path) // follows the link
+          : a;
       return FsEntry(
         path: path,
         name: path.split('/').last,
-        isDir: a.isDirectory,
-        size: a.size,
+        isDir: resolved.isDirectory,
+        size: resolved.size,
+        isSymlink: a.isSymbolicLink,
         modified: a.modifyTime == null
             ? null
             : DateTime.fromMillisecondsSinceEpoch(a.modifyTime! * 1000),
@@ -296,15 +314,16 @@ class SftpFileService implements FileService {
   });
 
   @override
-  Future<Uint8List> readBytes(String path) => _run((s) async {
-    final f = await s.open(path, mode: SftpFileOpenMode.read);
-    try {
-      final data = await f.readBytes();
-      return Uint8List.fromList(data);
-    } finally {
-      await f.close();
-    }
-  });
+  Future<Uint8List> readBytes(String path) =>
+      withRetry(() => _run((s) async {
+        final f = await s.open(path, mode: SftpFileOpenMode.read);
+        try {
+          final data = await f.readBytes();
+          return Uint8List.fromList(data);
+        } finally {
+          await f.close();
+        }
+      }));
 
   @override
   Future<String> readText(String path) async {
@@ -317,20 +336,21 @@ class SftpFileService implements FileService {
   }
 
   @override
-  Future<void> writeBytes(String path, List<int> bytes) => _run((s) async {
-    final f = await s.open(
-      path,
-      mode:
-          SftpFileOpenMode.write |
-          SftpFileOpenMode.create |
-          SftpFileOpenMode.truncate,
-    );
-    try {
-      await f.writeBytes(Uint8List.fromList(bytes));
-    } finally {
-      await f.close();
-    }
-  });
+  Future<void> writeBytes(String path, List<int> bytes) =>
+      withRetry(() => _run((s) async {
+        final f = await s.open(
+          path,
+          mode:
+              SftpFileOpenMode.write |
+              SftpFileOpenMode.create |
+              SftpFileOpenMode.truncate,
+        );
+        try {
+          await f.writeBytes(Uint8List.fromList(bytes));
+        } finally {
+          await f.close();
+        }
+      }));
 
   @override
   Future<void> writeText(String path, String text) =>

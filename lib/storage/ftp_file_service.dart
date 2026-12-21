@@ -7,6 +7,7 @@ import 'fs_entry.dart';
 import 'ftp_client.dart';
 import 'models.dart';
 import '../utils/paths.dart';
+import 'retry.dart';
 
 /// FileService backed by [FtpClient]. Same surface as local storage, so the
 /// whole editor works on a remote folder.
@@ -81,20 +82,22 @@ class FtpFileService implements FileService {
   }
 
   @override
-  Future<Uint8List> readBytes(String path) async {
-    await connect();
-    return _client.read(path);
-  }
+  Future<Uint8List> readBytes(String path) =>
+      withRetry(() async {
+        await connect();
+        return _client.read(path);
+      });
 
   @override
   Future<void> writeText(String path, String text) =>
       writeBytes(path, utf8.encode(text));
 
   @override
-  Future<void> writeBytes(String path, List<int> bytes) async {
-    await connect();
-    await _client.write(path, bytes);
-  }
+  Future<void> writeBytes(String path, List<int> bytes) =>
+      withRetry(() async {
+        await connect();
+        await _client.write(path, bytes);
+      });
 
   @override
   Future<void> createFile(String path) => writeBytes(path, const []);

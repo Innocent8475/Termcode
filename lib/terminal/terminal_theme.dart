@@ -4,6 +4,9 @@ import 'package:xterm/xterm.dart';
 import '../theme/app_colors.dart';
 
 /// ANSI palette that follows the active theme.
+/// Terminal palette anchored to Nord's colors when dark (fg ECEFF4, blue
+/// 81A1C1, cyan 8FBCBB, red BF616A…): distinct hues on one lightness
+/// band, so ls output, prompts and syntax-colored text read well.
 TerminalTheme terminalThemeFor(AppColors c, bool dark) {
   if (dark) {
     return TerminalTheme(
@@ -11,25 +14,25 @@ TerminalTheme terminalThemeFor(AppColors c, bool dark) {
       selection: c.handle.fade(0.35),
       foreground: c.ink,
       background: c.surface,
-      black: const Color(0xFF2B2825),
-      red: const Color(0xFFFF6B61),
-      green: const Color(0xFFA6D98B),
-      yellow: const Color(0xFFE8C86B),
-      blue: const Color(0xFF7BA8FF),
-      magenta: const Color(0xFFD4A0F5),
-      cyan: const Color(0xFF6CC4E4),
-      white: const Color(0xFFD8D4CD),
-      brightBlack: const Color(0xFF77726B),
-      brightRed: const Color(0xFFFF8F86),
-      brightGreen: const Color(0xFFC2EBA8),
-      brightYellow: const Color(0xFFF5DC8E),
-      brightBlue: const Color(0xFFA3C3FF),
-      brightMagenta: const Color(0xFFE4BEFA),
-      brightCyan: const Color(0xFF93D9F0),
-      brightWhite: const Color(0xFFF4F1EC),
-      searchHitBackground: const Color(0xFFE8C86B),
-      searchHitBackgroundCurrent: const Color(0xFFFF9F43),
-      searchHitForeground: const Color(0xFF000000),
+      black: const Color(0xFF3B4252),
+      red: const Color(0xFFBF616A),
+      green: const Color(0xFFA3BE8C),
+      yellow: const Color(0xFFEBCB8B),
+      blue: const Color(0xFF81A1C1),
+      magenta: const Color(0xFFB48EAD),
+      cyan: const Color(0xFF8FBCBB),
+      white: const Color(0xFFD8DEE9),
+      brightBlack: const Color(0xFF4C566A),
+      brightRed: const Color(0xFFD18679),
+      brightGreen: const Color(0xFFC5D3A8),
+      brightYellow: const Color(0xFFF2E3B0),
+      brightBlue: const Color(0xFFA9C1E0),
+      brightMagenta: const Color(0xFFCBAAC2),
+      brightCyan: const Color(0xFFA7C4C2),
+      brightWhite: const Color(0xFFECEFF4),
+      searchHitBackground: const Color(0xFFEBCB8B),
+      searchHitBackgroundCurrent: const Color(0xFFD08770),
+      searchHitForeground: const Color(0xFF2E3440),
     );
   }
   return TerminalTheme(

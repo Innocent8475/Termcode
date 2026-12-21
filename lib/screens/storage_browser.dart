@@ -8,7 +8,6 @@ import '../storage/file_service.dart';
 import '../storage/fs_entry.dart';
 import '../storage/ftp_file_service.dart';
 import '../storage/models.dart';
-import '../storage/permission_service.dart';
 import '../storage/sftp_file_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
@@ -51,7 +50,6 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
   List<FsEntry> _entries = const [];
   bool _loading = false;
   bool _connecting = false;
-  bool _needPermission = false;
   String? _error;
   bool _searchOpen = false;
   String _query = '';
@@ -70,6 +68,24 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
     if (widget.mode == BrowseMode.manager) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _restoreLastDir());
     }
+    if (widget.mode == BrowseMode.files) {
+      // The file picker ALWAYS lands in the Ubuntu home folder
+      // (rootfs/home/dev) when the container is ready — the default place
+      // files live; every other storage stays one back-tap away.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _defaultFilesDir());
+    }
+  }
+
+  /// The files-mode start position: the Ubuntu home folder, always.
+  Future<void> _defaultFilesDir() async {
+    if (!mounted) return;
+    final app = AppScope.read(context);
+    if (!app.ubuntu.ready) return; // not installed: stay on the places list
+    for (final s in app.sources) {
+      if (s.kind != SourceKind.ubuntu) continue;
+      await _enter(s, path: app.ubuntu.home);
+      return;
+    }
   }
 
   /// Re-enters the source + folder the user last visited in the manager.
@@ -83,7 +99,14 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
       if (s.id != id) continue;
       // a not-yet-installed Ubuntu must not auto-open into a toast
       if (s.kind == SourceKind.ubuntu && !app.ubuntu.ready) return;
-      await _enter(s, path: path.isEmpty ? null : path);
+      // The Ubuntu file manager always opens in ~/storage — the phone
+      // files the container maps — never in some last-browsed system dir.
+      await _enter(
+        s,
+        path: s.kind == SourceKind.ubuntu
+            ? '${app.ubuntu.home}/storage'
+            : (path.isEmpty ? null : path),
+      );
       return;
     }
   }
@@ -102,7 +125,20 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
   void dispose() {
     _rememberDir();
     _searchCtl.dispose();
+    // The clipboard lives only inside the manager: closing it clears the
+    // cut/copy state (a dangling "cut" would keep dimming rows elsewhere)
+    final app = AppScope.read(context);
+    app.clip = null;
     super.dispose();
+  }
+
+  /// The manager and the project can look at the same storage: creating,
+  /// renaming or deleting from the manager then reloads the sidebar tree.
+  Future<void> _syncProjectTree() async {
+    final app = AppScope.read(context);
+    if (app.fs != null && identical(app.fs, _service)) {
+      await app.refresh();
+    }
   }
 
   bool get _files => widget.mode == BrowseMode.files;
@@ -159,29 +195,10 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
       _path = path ?? svc.rootPath;
       _selected.clear();
       _selecting = false;
-      _needPermission = false;
       _error = null;
     });
     _rememberDir();
-    if (s.kind == SourceKind.internal && !await StoragePermission.granted()) {
-      if (mounted) setState(() => _needPermission = true);
-      return;
-    }
     await _load();
-  }
-
-  Future<void> _grant() async {
-    final ok = await StoragePermission.request();
-    if (!mounted) return;
-    if (ok) {
-      setState(() => _needPermission = false);
-      await _load();
-    } else {
-      showToast(
-        context,
-        'Allow "All files access" for TermCode, then come back.',
-      );
-    }
   }
 
   Future<void> _load() async {
@@ -253,10 +270,11 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
 
   void _more() {
     final app = AppScope.read(context);
+    // Only the Ubuntu filesystem can host a terminal: files on remote
+    // connections live on another machine's disk.
     final canTerminal =
         app.realStorage &&
-        (_source?.kind == SourceKind.internal ||
-            _source?.kind == SourceKind.ubuntu) &&
+        _source?.kind == SourceKind.ubuntu &&
         app.ubuntu.ready;
     showAppSheet<void>(
       context,
@@ -266,7 +284,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
             return SheetList(
               children: [
                 const SheetLabel('Options'),
-                if (_source != null && !_needPermission) ...[
+                if (_source != null) ...[
                   SheetItem(
                     icon: IconsaxPlusBroken.add,
                     label: 'New file',
@@ -283,6 +301,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                         context,
                         () => _service!.createFile(joinPath(_path, name)),
                       )) {
+                        await _syncProjectTree();
                         _load();
                       }
                     },
@@ -303,6 +322,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                         context,
                         () => _service!.createDir(joinPath(_path, name)),
                       )) {
+                        await _syncProjectTree();
                         _load();
                       }
                     },
@@ -425,8 +445,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
     final canTerminal =
         app.realStorage &&
         e.isDir &&
-        (_source?.kind == SourceKind.internal ||
-            _source?.kind == SourceKind.ubuntu) &&
+        _source?.kind == SourceKind.ubuntu &&
         app.ubuntu.ready;
     showAppSheet<void>(
       context,
@@ -525,10 +544,17 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                   initial: e.name,
                 );
                 if (n == null || n == e.name || !mounted) return;
-                if (await guard(
+                final moved = await guard(
                   context,
                   () => _service!.rename(e.path, joinPath(_path, n)),
-                )) {
+                );
+                if (moved) {
+                  // keep open tabs in sync when the browser renames on the
+                  // SAME service the project runs on (tabs hold old paths)
+                  final app = AppScope.read(context);
+                  if (identical(app.fs, _service) && app.root != null) {
+                    await app.refresh();
+                  }
                   _load();
                 }
               }),
@@ -615,7 +641,10 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
       _selected.clear();
       _selecting = false;
     });
-    if (ok) _load();
+    if (ok) {
+      await _syncProjectTree();
+      _load();
+    }
   }
 
   /// Opens a file from any storage as a project rooted at its folder, then
@@ -690,6 +719,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
     );
     if (ok && mounted) {
       showToast(context, 'Pasted $n item${n == 1 ? '' : 's'}');
+      setState(() {}); // the clipboard may have been pruned - re-render bar
       _load();
     }
   }
@@ -751,7 +781,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                             style: AppText.headerTitle.copyWith(color: c.ink),
                           ),
                         ),
-                        if (browsing && !_needPermission) ...[
+                        if (browsing) ...[
                           RoundButton(
                             icon: IconsaxPlusBroken.search_normal_1,
                             size: context.sz('iconButton'),
@@ -774,7 +804,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                       ],
                     ),
                   ),
-                  if (browsing && !_needPermission) _pathPill(context, g),
+                  if (browsing) _pathPill(context, g),
                   AnimatedSize(
                     duration: context.cfg.motion('slow'),
                     curve: Curves.easeOutCubic,
@@ -836,7 +866,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                   ),
                 ),
               ),
-            if (browsing && !_needPermission)
+            if (browsing)
               Positioned(
                 left: 0,
                 right: 0,
@@ -852,16 +882,22 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                             final app = AppScope.of(context);
                             final clip = app.clip;
                             void clipSelection({required bool cut}) {
+                              final n = _selected.length;
+                              final what = n == 1
+                                  ? _selected.first.split('/').last
+                                  : '$n item${n == 1 ? '' : 's'}';
                               app.copyToClipboard(_selected.toList(), cut: cut);
                               setState(() {
                                 _selected.clear();
                                 _selecting = false;
                               });
+                              // immediate + specific: the count is right
+                              // there, one glance confirms the action
                               showToast(
                                 context,
                                 cut
-                                    ? 'Cut to clipboard'
-                                    : 'Copied to clipboard',
+                                    ? 'Cut $what'
+                                    : 'Copied $what',
                               );
                             }
 
@@ -1097,7 +1133,12 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
             },
             s.label,
             s.subtitle,
-            () => _enter(s),
+            () => _enter(
+              s,
+              path: s.kind == SourceKind.ubuntu
+                  ? '${AppScope.read(context).ubuntu.home}/storage'
+                  : null,
+            ),
             badge: switch (s.kind) {
               SourceKind.ftp => 'FTP',
               SourceKind.ubuntu => 'proot',
@@ -1178,7 +1219,6 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
   Widget _browseBody(BuildContext context, double g) {
     final c = context.c;
     final app = AppScope.of(context);
-    if (_needPermission) return _permissionView(context, g);
     if (_loading) {
       return Center(
         child: SizedBox(
@@ -1350,47 +1390,5 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
     );
   }
 
-  Widget _permissionView(BuildContext context, double g) {
-    final c = context.c;
-    return Center(
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: g + 12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: c.neutral,
-                borderRadius: context.rad('card'),
-              ),
-              child: Icon(
-                IconsaxPlusBroken.shield_tick,
-                size: 34,
-                color: c.ink,
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              'Allow file access',
-              style: AppText.pageTitle.copyWith(color: c.ink),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'TermCode needs "All files access" to open and edit projects in your internal storage. Nothing leaves your phone.',
-              textAlign: TextAlign.center,
-              style: AppText.small.copyWith(color: c.muted),
-            ),
-            const SizedBox(height: 24),
-            AppButton(
-              label: 'Grant access',
-              icon: IconsaxPlusBroken.shield_tick,
-              onTap: _grant,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+
 }

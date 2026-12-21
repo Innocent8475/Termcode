@@ -77,6 +77,8 @@ Future<void> importFlow(BuildContext context, String dir) async {
 Future<void> pasteFlow(BuildContext context, String dir) async {
   final app = AppScope.read(context);
   var n = 0;
+  // pruneClipboard inside paste() already drops sources deleted since the
+  // copy/cut, so one stale path can not abort the whole paste.
   final ok = await guard(context, () async => n = await app.paste(dir));
   if (ok && context.mounted)
     showToast(context, 'Pasted $n item${n == 1 ? '' : 's'}');
@@ -136,8 +138,13 @@ void showDetails(BuildContext context, FsEntry e) {
   );
 }
 
-/// Long-press / "more" menu of a tree row.
-Future<void> showEntryMenu(BuildContext context, FsEntry e) {
+/// Long-press / "more" menu of a tree row. [closeDrawer] (the sidebar's
+/// onClose) runs when an action takes over the whole screen — the terminal.
+Future<void> showEntryMenu(
+  BuildContext context,
+  FsEntry e, {
+  VoidCallback? closeDrawer,
+}) {
   final app = AppScope.read(context);
   return showAppSheet<void>(
     context,
@@ -181,7 +188,12 @@ Future<void> showEntryMenu(BuildContext context, FsEntry e) {
                 icon: IconsaxPlusBroken.command_square,
                 label: 'Open in Terminal',
                 subtitle: 'Ubuntu shell in this folder, storage at ~/storage',
-                onTap: () => run(() => openTerminalFlow(context, cwd: e.path)),
+                onTap: () => run(() {
+                // the terminal takes the editor area: the sidebar closes
+                // first, not left open behind it
+                closeDrawer?.call();
+                openTerminalFlow(context, cwd: e.path);
+              }),
               ),
             SheetItem(
               icon: IconsaxPlusBroken.folder_open,

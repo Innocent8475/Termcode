@@ -83,7 +83,9 @@ void main() {
     await a.openFile('/demo/hello_app/lib/main.dart'); // untouched preview
     final raw = a.prefs.getString('session')!;
     final t = (jsonDecode(raw) as Map)['t'] as List;
-    expect(t, ['/demo/hello_app/README.md']); // the preview is not saved
+    // v21 sessions: full tab descriptors (path + cursor + dirty buffer)
+    final paths = t.map((e) => (e as Map)['p'] as String).toList();
+    expect(paths, ['/demo/hello_app/README.md']); // the preview is not saved
     a.dispose();
   });
 

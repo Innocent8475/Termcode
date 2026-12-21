@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../config/app_config.dart';
 import '../state/app_state.dart';
-import '../storage/permission_service.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import '../theme/editor_fonts.dart';
@@ -21,16 +20,7 @@ class OnboardingScreen extends StatefulWidget {
 class _OnboardingScreenState extends State<OnboardingScreen> {
   final _page = PageController();
   int _i = 0;
-  bool? _granted;
   static const _steps = 4;
-
-  @override
-  void initState() {
-    super.initState();
-    StoragePermission.granted().then((g) {
-      if (mounted) setState(() => _granted = g);
-    });
-  }
 
   @override
   void dispose() {
@@ -387,8 +377,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Widget _storage(BuildContext context, double g) {
     final c = context.c;
-    final needed = StoragePermission.needed;
-    final ok = _granted ?? false;
     return ListView(
       padding: EdgeInsets.fromLTRB(g, 36, g, 16),
       children: [
@@ -400,7 +388,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             borderRadius: context.rad('card'),
           ),
           child: Icon(
-            ok ? IconsaxPlusBroken.shield_tick : IconsaxPlusBroken.shield,
+            IconsaxPlusBroken.command_square,
             size: 34,
             color: c.ink,
           ),
@@ -408,29 +396,16 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         const SizedBox(height: 26),
         _title(
           context,
-          'Allow file access',
-          needed
-              ? 'To open and save projects in your phone storage, TermCode needs "All files access". Files stay on your device.'
-              : 'Nothing to grant on this platform.',
+          'Ubuntu inside',
+          'A real Ubuntu 24.04 root filesystem runs on your phone — the '
+          'editor and the terminal share the same files. Your storage is at '
+          '~/storage (downloads, documents, all of it), no permissions to '
+          'grant, nothing leaves your device.',
         ),
         const SizedBox(height: 26),
-        if (needed)
-          AppButton(
-            label: ok ? 'Access granted' : 'Grant access',
-            icon: ok
-                ? IconsaxPlusBroken.tick_circle
-                : IconsaxPlusBroken.shield_tick,
-            kind: ok ? AppButtonKind.secondary : AppButtonKind.primary,
-            onTap: ok
-                ? null
-                : () async {
-                    final g = await StoragePermission.request();
-                    if (mounted) setState(() => _granted = g);
-                  },
-          ),
-        const SizedBox(height: 14),
         Text(
-          'You can skip this and grant it later from Settings > Storage & connections. FTP projects do not need it.',
+          'FTP, FTPS and SFTP connections can be added later from '
+          'Settings > Connections.',
           style: AppText.small.copyWith(color: c.muted),
         ),
       ],

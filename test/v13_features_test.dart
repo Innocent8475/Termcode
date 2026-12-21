@@ -37,24 +37,19 @@ void main() {
     expect(b, isNot(contains(r'\e[')));
   });
 
-  test('welcome matches the specified layout', () {
+  test('welcome matches the v21 layout', () {
     final w = UbuntuService.instance.welcome;
-    // the exact lines the spec asked for (spacing included); the header is
-    // bold and the paths are blue, so strip the ANSI codes before matching
+    // strip the ANSI codes before matching the plain lines
     final plain = w.replaceAll(RegExp(r'\x1b\[[0-9;]*m'), '');
-    expect(plain, contains('Welcome to Ubuntu 24.04.5 LTS in TermCode!\r\n'));
-    expect(plain, contains('You are logged in as root — apt just works.\r\n'));
-    expect(plain, contains('Your phone storage: ~/storage also /sdcard\r\n'));
-    expect(plain, contains('The editor and this terminal use the\r\n'));
-    expect(plain, contains('same files — drop scripts in ~/bin'));
-    expect(plain, contains('Get started:\r\n'));
-    expect(plain, contains('First run:  apt update\r\n'));
+    expect(plain, contains('Welcome to Ubuntu in TermCode!\r\n'));
+    expect(plain, contains('Working with packages:\r\n'));
+    expect(plain, contains('Update:     apt update && apt upgrade\r\n'));
     expect(plain, contains('Tools:      apt install git nano curl\r\n'));
-    expect(plain, contains('Languages:  apt install python3 nodejs\r\n'));
+    expect(plain, contains('Languages:  apt install python3\r\n'));
     expect(plain, contains('Search:     apt search <query>\r\n'));
     expect(plain, contains('Remove:     apt remove <package>\r\n'));
     expect(plain, contains('Your files: cd ~/storage/downloads\r\n'));
-    expect(plain, contains(r'root@ubuntu:~$'));
+    expect(plain, isNot(contains(r'root@ubuntu:~$')));
   });
 
   test('the terminal has no leftover 22.04 strings and keeps apt aliases',

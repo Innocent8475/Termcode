@@ -37,8 +37,11 @@ class _TerminalSurfaceState extends State<TerminalSurface> {
       _listening = app;
       app.ubuntu.addListener(_onUbuntuChanged);
       app.addListener(_onUbuntuChanged);
-      if (app.ubuntu.ready && app.showTermTab && app.terms.isEmpty) {
-        app.newTerminal();
+      if (app.ubuntu.ready &&
+          app.showTermTab &&
+          app.terms.isEmpty &&
+          !app.termStarting) {
+        app.newTerminal(showWelcome: false);
       }
     }
   }
@@ -56,8 +59,11 @@ class _TerminalSurfaceState extends State<TerminalSurface> {
     // only while the terminal view is actually on screen: closing the last
     // session sets showTermTab = false, and that notify used to land here
     // FIRST — spawning a fresh shell over the user's close, every time
-    if (app.ubuntu.ready && app.showTermTab && app.terms.isEmpty) {
-      app.newTerminal();
+    if (app.ubuntu.ready &&
+        app.showTermTab &&
+        app.terms.isEmpty &&
+        !app.termStarting) {
+      app.newTerminal(showWelcome: false);
     }
     setState(() {});
   }

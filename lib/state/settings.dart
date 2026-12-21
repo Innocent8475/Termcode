@@ -6,6 +6,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 class Settings {
   Settings._(this._prefs, this._m);
 
+  /// Whether remote transfers get one automatic retry (Files & explorer).
+  /// AppState refreshes this; the storage services read it without a
+  /// BuildContext.
+  static bool retryRemote = true;
+
   final SharedPreferences _prefs;
   final Map<String, Object?> _m;
 
@@ -14,14 +19,14 @@ class Settings {
     'themeId': 'warm_light',
     'followSystem': true,
     'lightThemeId': 'warm_light',
-    'darkThemeId': 'warm_dark',
+    'darkThemeId': 'nord',
     // editor
-    'editorFont': 'JetBrainsMono',
+    'editorFont': 'CascadiaCode',
     'editorFontWeight': 'normal',
     'fontSize': 14,
     'lineHeight': 1.5,
     'tabSize': 2,
-    'wordWrap': false,
+    'wordWrap': true,
     'lineNumbers': true,
     'folding': true,
     'autocomplete': true,
@@ -34,6 +39,16 @@ class Settings {
     'keyRow': true,
     'previewLive': false,
     'pinchZoom': false,
+    // v20 editor additions
+    'indentGuides': false,
+    'formatOnSave': false,
+    // v21 additions
+    'textScale': 1.0,
+    'rememberFiles': true,
+    'rememberFolder': true,
+    'retryRemote': true,
+    'confirmExit': true,
+    'confirmCloseTerminal': true,
     // files
     'showHidden': false,
     'confirmDelete': true,
@@ -42,7 +57,7 @@ class Settings {
     // terminal (always a tab in the editor area; no drawer placement)
     'termFontSize': 12,
     'termUseAppFont': true,
-    'termFont': 'JetBrainsMono',
+    'termFont': 'IBMPlexMono',
     'termFontWeight': 'normal',
     'termWordWrap': true,
     'termScrollback': 1000,

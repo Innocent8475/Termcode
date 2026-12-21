@@ -9,7 +9,6 @@ import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import '../utils/paths.dart';
 import '../widgets/app_button.dart';
-import '../widgets/pressable.dart';
 import '../widgets/round_button.dart';
 import '../widgets/sheets.dart';
 import '../widgets/toast.dart';
@@ -34,11 +33,18 @@ class _PreviewScreenState extends State<PreviewScreen> {
   bool _eruda = false;
   bool _canForward = false;
   int _width = 0; // 0 = full (phone), else simulated desktop width
+  final _urlCtl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
+
+  @override
+  void dispose() {
+    _urlCtl.dispose();
+    super.dispose();
   }
 
   Future<void> _start() async {
@@ -65,6 +71,9 @@ class _PreviewScreenState extends State<PreviewScreen> {
               setState(() {
                 _loading = false;
                 _url = u;
+                // the address bar follows every navigation — typing only
+                if (!_urlCtl.text.isNotEmpty || _urlCtl.text != u)
+                  _urlCtl.text = u;
               });
               try {
                 final fwd = await controller.canGoForward();
@@ -300,26 +309,38 @@ class _PreviewScreenState extends State<PreviewScreen> {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Pressable(
-                      scale: 0.99,
-                      onTap: _more,
-                      builder: (_, _) => Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            baseName(widget.path),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppText.headerTitle.copyWith(color: c.ink),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          baseName(widget.path),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.headerTitle.copyWith(color: c.ink),
+                        ),
+                        // the URL is an editable field, not dead text: tap,
+                        // type a new address, hit Go on the keyboard
+                        TextField(
+                          controller: _urlCtl,
+                          cursorColor: c.ink,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          keyboardType: TextInputType.url,
+                          textInputAction: TextInputAction.go,
+                          style: AppText.caption.copyWith(color: c.muted),
+                          onSubmitted: (u) => _goUrl(u),
+                          decoration: InputDecoration(
+                            isDense: true,
+                            border: InputBorder.none,
+                            isCollapsed: true,
+                            contentPadding: const EdgeInsets.only(top: 2),
+                            hintText: 'http://localhost…',
+                            hintStyle: AppText.caption.copyWith(
+                              color: c.hint,
+                            ),
                           ),
-                          Text(
-                            _url ?? 'Starting server...',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppText.caption.copyWith(color: c.muted),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                   RoundButton(

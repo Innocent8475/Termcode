@@ -618,13 +618,25 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
     final Offset? offset = calculateTextPositionViewportOffset(position);
     if (offset == null) {
       if (_displayParagraphs.isNotEmpty) {
+        // first.top/last.bottom are document-local coordinates; a viewport
+        // target must ALSO carry the viewport's current scroll offset or
+        // the view jumps to the top of the document (cursor "randomly" on
+        // line 1 while typing).
+        final double scroll = _verticalViewport.pixels;
         final CodeLineRenderParagraph first = _displayParagraphs.first;
         if (position.index < first.index) {
-          _verticalViewport.jumpTo(first.top + _preferredLineHeight * (position.index - first.index));
+          _verticalViewport.jumpTo(
+            max(0, first.top + scroll + _preferredLineHeight * (position.index - first.index)),
+          );
         }
         final CodeLineRenderParagraph last = _displayParagraphs.last;
         if (position.index > last.index) {
-          _verticalViewport.jumpTo(max(0, last.bottom - size.height + _preferredLineHeight * (position.index - first.index)));
+          _verticalViewport.jumpTo(
+            max(
+              0,
+              last.bottom + scroll - size.height + _preferredLineHeight * (position.index - last.index),
+            ),
+          );
         }
       }
       if (tryCount < 10) {
@@ -665,16 +677,19 @@ class _CodeFieldRender extends RenderBox implements MouseTrackerAnnotation {
     final Offset? offset = calculateTextPositionViewportOffset(position);
     if (offset == null) {
       if (_displayParagraphs.isNotEmpty) {
+        // document-local top/bottom + the viewport's current offset, or the
+        // "center the cursor" path also jumps to the document top.
+        final double scroll = _verticalViewport.pixels;
         final CodeLineRenderParagraph first = _displayParagraphs.first;
         if (position.index < first.index) {
-          final double target = max(0, first.top - _preferredLineHeight * (first.index - position.index) - size.height / 2);
+          final double target = max(0, first.top + scroll - _preferredLineHeight * (first.index - position.index) - size.height / 2);
           scrollViewport(_verticalViewport, target);
         }
         final CodeLineRenderParagraph last = _displayParagraphs.last;
         if (position.index > last.index) {
           final double target = min(
             _verticalViewportSize!,
-            last.bottom + size.height / 2 + _preferredLineHeight * (position.index - first.index),
+            last.bottom + scroll + size.height / 2 + _preferredLineHeight * (position.index - last.index),
           );
           scrollViewport(_verticalViewport, target);
         }
