@@ -306,7 +306,7 @@ class AppState extends ChangeNotifier {
 
   List<StorageSource> get sources => [
     if (realStorage) ...[
-      StorageSource(
+      const StorageSource(
         id: 'internal',
         kind: SourceKind.internal,
         label: 'Internal storage',
@@ -783,7 +783,7 @@ class AppState extends ChangeNotifier {
     _stashBuffers(); // saved: the stash entry for this file is dropped
     _preview?.bump();
     // The app config, edited in place: saving applies it immediately
-    if (tab.path == '$appConfigPath') await reloadConfig();
+    if (tab.path == appConfigPath) await reloadConfig();
     notifyListeners();
   }
 

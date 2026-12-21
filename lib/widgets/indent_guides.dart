@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:re_editor/re_editor.dart';
 
@@ -41,7 +40,7 @@ class IndentGuides extends StatelessWidget {
 
         return IgnorePointer(
           child: CustomPaint(
-            size: Size(double.infinity, double.infinity),
+            size: const Size(double.infinity, double.infinity),
             painter: _IndentGuidesPainter(
               paragraphs: value.paragraphs,
               controller: controller,

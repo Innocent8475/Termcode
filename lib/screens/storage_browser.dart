@@ -148,17 +148,8 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
 
     Future<void> _enter(StorageSource s, {String? path}) async {
     final app = AppScope.read(context);
-    if (s.kind == SourceKind.internal) {
-      // Android 11+ asks for "All files access" (a settings screen), the
-      // older path is a runtime dialog. Denied = a clear toast, not a
-      // silent empty folder.
-      final ok = await StoragePermissions.ensure(context);
-      if (!ok) {
-        if (mounted)
-          showToast(context, 'Storage permission needed to browse files.');
-        return;
-      }
-    }
+    // Synchronous guards first (no async gap before them): a not-installed
+    // Ubuntu shows its hint, THEN the internal-storage permission ask.
     if (s.kind == SourceKind.ubuntu && !app.ubuntu.ready) {
       showToast(
         context,
@@ -167,11 +158,23 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
       );
       return;
     }
+    if (s.kind == SourceKind.internal) {
+      // Android 11+ asks for "All files access" (a settings screen), the
+      // older path is a runtime dialog. Denied = a clear toast, not a
+      // silent empty folder.
+      final ok = await StoragePermissions.ensure(context);
+      if (!ok) {
+        if (mounted) {
+          showToast(context, 'Storage permission needed to browse files.');
+        }
+        return;
+      }
+    }
     FileService svc;
     try {
       svc = app.serviceFor(s);
     } on FsException catch (e) {
-      showToast(context, e.message);
+      if (mounted) showToast(context, e.message);
       return;
     }
     Future<void> Function()? connect;
@@ -551,6 +554,9 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
               icon: IconsaxPlusBroken.edit_2,
               label: 'Rename',
               onTap: () => run(() async {
+                // captured before the async gap; `this` survives it, a
+                // BuildContext might not
+                final app = AppScope.read(context);
                 final n = await promptDialog(
                   context,
                   title: 'Rename',
@@ -564,12 +570,13 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
                 );
                 if (moved) {
                   // keep open tabs in sync when the browser renames on the
-                  // SAME service the project runs on (tabs hold old paths)
-                  final app = AppScope.read(context);
+                  // SAME service the project runs on (tabs hold old paths).
+                  // The scope is read before the awaits; after them the
+                  // context may be gone, the state object is not.
                   if (identical(app.fs, _service) && app.root != null) {
                     await app.refresh();
                   }
-                  _load();
+                  if (mounted) _load();
                 }
               }),
             ),

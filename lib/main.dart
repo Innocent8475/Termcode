@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 // re-export): the vendored xterm imports Flutter material, whose
 // SelectionArea — the OS-native selection layer of the terminal — looks
 // up Flutter's MaterialLocalizations.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart' as fl;
 import 'package:material_ui/material_ui.dart';
 

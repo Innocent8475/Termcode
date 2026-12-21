@@ -1,3 +1,6 @@
+// Flutter's own material localizations delegate for the vendored xterm's
+// SelectionArea (same rationale as lib/main.dart).
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart' as fl;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';

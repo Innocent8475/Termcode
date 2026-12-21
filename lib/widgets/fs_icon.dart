@@ -76,7 +76,7 @@ class FsIcon extends StatelessWidget {
 
     // Real language/framework logos first (dev_icons): every supported
     // language and framework gets its actual logo in the tree.
-    if (!name.isEmpty) {
+    if (name.isNotEmpty) {
       final fwIcon = frameworkIconForFile(name);
       if (fwIcon != null) {
         return Icon(fwIcon, size: size, color: kDevIconDefaultColor);
