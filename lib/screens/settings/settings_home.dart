@@ -942,6 +942,7 @@ class TerminalSettingsPage extends StatelessWidget {
                 ('500', '500'),
                 ('1000', '1000'),
                 ('5000', '5000'),
+                ('10000', '10000'),
               ],
               selected: '${st.i('termScrollback')}',
               onChanged: (v) => s.setSetting('termScrollback', int.parse(v)),
@@ -1156,7 +1157,7 @@ class _GitKeyPageState extends State<_GitKeyPage> {
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
-  static const version = '0.9.0';
+  static const version = '0.9.6';
 
   @override
   Widget build(BuildContext context) {

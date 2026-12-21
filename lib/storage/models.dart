@@ -21,7 +21,7 @@ extension RemoteKindDefaults on RemoteKind {
 }
 
 /// Where a [StorageSource] comes from.
-enum SourceKind { demo, ftp, ubuntu }
+enum SourceKind { demo, ftp, internal, ubuntu }
 
 class FtpConnection {
   FtpConnection({

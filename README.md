@@ -11,7 +11,7 @@
 
 <p align="center">
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Android-3DDC84?logo=android&logoColor=white"/>
-  <img alt="Release" src="https://img.shields.io/badge/Release-v0.9.5-2E3440"/>
+  <img alt="Release" src="https://img.shields.io/badge/Release-v0.9.6-2E3440"/>
   <img alt="Built with" src="https://img.shields.io/badge/Built_with-Dart_%2F_Flutter-0175C2?logo=flutter&logoColor=white"/>
   <img alt="License" src="https://img.shields.io/badge/License-MIT-green"/>
 </p>
@@ -19,9 +19,11 @@
 ---
 
 <p align="center">
-  <img src="assets/branding/screenshot_1.png" width="49%" alt="The editor with the file tree and a Dart file open"/>
-  &nbsp;
-  <img src="assets/branding/screenshot_2.png" width="49%" alt="The Ubuntu terminal running inside the app"/>
+  <img src="assets/branding/screenshot_1.png" alt="The editor with the file tree and a Dart file open"/>
+</p>
+
+<p align="center">
+  <img src="assets/branding/screenshot_2.png" alt="The Ubuntu terminal running inside the app"/>
 </p>
 
 ## What it is
@@ -54,7 +56,8 @@ accounts, no servers — everything runs on the device.
 
 ## Getting started
 
-1. Build the APK (`flutter build apk`) or grab a release.
+1. Grab the APK from the [releases page](https://github.com/Innocent8475/Termcode/releases)
+   and install it, or build it yourself (`flutter build apk`).
 2. Open a folder from your storage — or just open the terminal and install
    what you need:
    ```bash

@@ -217,13 +217,8 @@ void showEditorMenu(BuildContext context) {
             ),
           SheetItem(
             icon: IconsaxPlusBroken.element,
-            label: 'Terminal',
-            onTap: () => run(() => openTerminalFlow(context)),
-          ),
-          SheetItem(
-            icon: IconsaxPlusBroken.add,
             label: 'New terminal session',
-            subtitle: 'Another Ubuntu shell tab',
+            subtitle: 'Ubuntu bash tab, opens or resumes',
             onTap: () => run(() => openTerminalFlow(context, newSession: true)),
           ),
           SheetItem(
@@ -1105,9 +1100,9 @@ class _EmptyState extends StatelessWidget {
             ),
             _WelcomeItem(
               icon: IconsaxPlusBroken.command_square,
-              title: 'Terminal',
+              title: 'New terminal session',
               subtitle: 'The Ubuntu shell, apt and your files',
-              onTap: () => openTerminalFlow(context),
+              onTap: () => openTerminalFlow(context, newSession: true),
             ),
           ],
         ),

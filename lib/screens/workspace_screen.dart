@@ -17,8 +17,32 @@ class WorkspaceScreen extends StatefulWidget {
 }
 
 class _WorkspaceScreenState extends State<WorkspaceScreen>
-    with SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   bool _confirmingExit = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _t.dispose();
+    super.dispose();
+  }
+
+  /// The app went to the background (or is about to be killed): snapshot
+  /// the terminal tabs and stash dirty buffers NOW, not at next focus —
+  /// after a kill there is no next focus.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      AppScope.read(context).persistForShutdown();
+    }
+  }
   late final AnimationController _t = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 260),
@@ -45,11 +69,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
     open ? _open() : _close();
   }
 
-  @override
-  void dispose() {
-    _t.dispose();
-    super.dispose();
-  }
+
 
   @override
   Widget build(BuildContext context) {

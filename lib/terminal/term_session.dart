@@ -157,6 +157,15 @@ class TermSession extends ChangeNotifier {
   /// was closed (the processes themselves cannot survive that).
   String snapshot() => terminal.buffer.getText();
 
+  /// Replays a saved scrollback snapshot into a fresh terminal (the old
+  /// engine's shell is gone; this restores what was on screen). ANSI
+  /// escapes are kept: colours and cursor positioning replay cleanly.
+  void restoreSnapshot(String text) {
+    if (text.isEmpty) return;
+    terminal.write(text);
+    if (!text.endsWith('\r\n')) terminal.write('\r\n');
+  }
+
   @override
   void dispose() {
     _pty?.kill();

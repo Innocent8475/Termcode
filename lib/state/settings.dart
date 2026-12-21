@@ -51,6 +51,8 @@ class Settings {
     'confirmCloseTerminal': true,
     // files
     'showHidden': false,
+    'fmLastSource': '',
+    'fmLastPath': '',
     'confirmDelete': true,
     'sortBy': 'name',
     'restoreSession': true,

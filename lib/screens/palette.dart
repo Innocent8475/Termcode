@@ -194,16 +194,10 @@ List<_Cmd> _commands(BuildContext context, AppState s) {
       _Cmd(IconsaxPlusBroken.close_square, 'Close all tabs', s.closeAllTabs),
     ],
     _Cmd(
-      IconsaxPlusBroken.element,
-      'Terminal',
-      () => openTerminalFlow(context),
-      hint: 'open a shell session',
-    ),
-    _Cmd(
       IconsaxPlusBroken.add,
       'New terminal session',
       () => openTerminalFlow(context, newSession: true),
-      hint: 'another Ubuntu bash tab',
+      hint: 'Ubuntu bash tab, opens or resumes',
     ),
     _Cmd(
       IconsaxPlusBroken.code_circle,

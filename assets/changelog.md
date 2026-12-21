@@ -1,8 +1,10 @@
 # TermCode — Changelog
 
 Everything done on top of the v6 project, newest first — each entry carries
-its app version: **v18 / 0.9.1** (native Android text selection, project
-cleanup), **v13 / 0.9.0** (terminal UX, notification, VS Code-style
+its app version: **v22 / 0.9.6** (storage back, terminal restore, stability),
+**v21 / 0.9.5** (terminal polish, Nord default), **v20 / 0.9.4** (file
+operations, clipboard), **v19 / 0.9.3** (languages), **v18 / 0.9.1** (native
+Android text selection, project cleanup), **v13 / 0.9.0** (terminal UX, notification, VS Code-style
 editor features), **v12 / 0.8.0** (Ubuntu 24.04.5 Noble, /home/dev,
 fresh-install architecture), **v11.2 / 0.7.2** (root login, plain apt),
 **v11.1 / 0.7.1** (groups, SFTP, terminal close, themes & fonts),
@@ -10,6 +12,107 @@ fresh-install architecture), **v11.2 / 0.7.2** (root login, plain apt),
 (terminal placement, ⋮ menu), **v9 / 0.5.0** (open-source release build),
 **v8.1 / 0.4.1** (file manager, eruda), **v8 / 0.4.0** (review pass),
 **v7.1 / 0.3.1**, **v7.0 / 0.3.0** (Ubuntu terminal container).
+
+---
+
+## v22 — Storage, sessions, stability (0.9.6)
+
+### Storage
+- **Internal storage is back** in the places list (and the folder picker):
+  the phone's shared storage at `/storage/emulated/0`, browsable
+  alongside the Ubuntu container and every FTP/SFTP connection, with
+  copy/cut/paste between them in any direction. The first entry asks
+  for the storage permission (All-files-access screen on Android 11+,
+  the legacy runtime dialog on Android 10 and older) and a denied grant
+  shows a clear message instead of a silent empty folder.
+- The manifest carries `WRITE/READ_EXTERNAL_STORAGE` (bounded by
+  maxSdkVersion) and `MANAGE_EXTERNAL_STORAGE` again — nothing about
+  file access was supposed to be removed.
+
+### Terminal
+- **Terminal tabs survive the app being killed.** When the app goes to
+  the background (or is swiped away) the scrollback of every live
+  session is snapshotted; the next launch restores one fresh shell per
+  saved tab with that content replayed, in the folder it was started in.
+  The keep-alive service still keeps the real processes running while
+  it can — the snapshot covers the case it cannot (a real process kill).
+- Session restore also brings back the terminal view state: when the
+  terminal was on screen at exit, it is on screen again after relaunch.
+- "New terminal session" is the only terminal entry in the palette, the
+  editor menu and the welcome screen: it opens a new shell, or brings
+  the running ones back in front. The separate "Terminal" entry that
+  only toggled the view was removed.
+
+### Files
+- The file manager remembers its place again: `fmLastSource` and
+  `fmLastPath` are real persisted settings (they were written through
+  `setSetting` but had no default entry, so a restart always forgot
+  them).
+- Terminal scrollback option list now includes 10 000 lines.
+
+### Fixes
+- About page reports the real version (0.9.6, not the stale 0.9.0).
+- Terminal sessions auto-start guard simplified (the restore path no
+  longer races the view mount).
+
+---
+
+## v21 — Terminal polish (0.9.5)
+
+### Terminal
+- Line-wrap behaviour: long lines wrap at word boundaries, the wrapping
+  branch handles the frozen-cursor-at-wrap case, and resizing the view
+  re-syncs the pty (no more disappearing lines after a font change or
+  drawer drag).
+- The welcome banner prints only on explicitly requested shells; a
+  plain open starts at a bare prompt.
+- Nord is the default dark theme (light default unchanged); the splash
+  screen follows the theme. Cascadia Code and IBM Plex Mono are the
+  default editor/terminal fonts.
+- "Import files" picker lands in the Ubuntu home folder by default.
+
+### Files
+- SFTP/FTP symlink entries show their link indicator and resolve when
+  opened; broken links show as files with a clear error on open.
+
+### Editor
+- Dirty buffers survive app kills, workspace switches and container
+  reinstalls: text is stashed per workspace and restored with cursor
+  position, the tab staying dirty.
+- Go-to-line from search results places the cursor on the exact column
+  and centers it.
+- Settings search now finds every settings row; text size is a slider
+  (Settings → Appearance). `config.json` can be opened in the editor and
+  edited/reset from Settings → About.
+
+### Project
+- README rewritten with honest feature list; screenshots show the real
+  app; app icon refreshed; welcome screen for the empty editor.
+
+---
+
+## v20 — File operations & clipboard (0.9.4)
+
+### Files
+- The clipboard is immutable: copying a path list takes its own copy, so
+  a caller mutating its list afterwards cannot corrupt an active paste.
+- Paste prunes clipboard entries whose source is gone before resolving
+  names (one stale path cannot abort the whole paste).
+- A cut into the same folder is a no-op instead of "name copy"
+  duplicates; a folder cannot be moved into itself (skipped with the
+  rest still pasting).
+- Failed items keep the clipboard; pasted ones drop off it.
+
+---
+
+## v19 — Languages & highlighting (0.9.3)
+
+### Editor
+- Vue uses the real Vue grammar (with sublanguage registration), JSX/
+  TSX resolve to the JS/TS grammars, HTML and XML are distinct
+  languages, and framework files (package.json, Dockerfile, …) get
+  their framework's logo in the tree.
+- Every supported language has a devicon logo in the editor title bar.
 
 ---
 
@@ -27,26 +130,23 @@ fresh-install architecture), **v11.2 / 0.7.2** (root login, plain apt),
 ## v18 — Native Android text selection (0.9.1)
 
 ### Terminal
-- **Real Android-style text selection** replaces the custom one:
-  long-press (or double-tap) selects the word under the finger, and the
-  still-pressed drag extends the selection word by word — exactly how
-  every native Android text surface behaves.
-- **Drag handles** at both ends of the selection: grab either handle to
-  grow or shrink the selection in either direction, across lines and
-  scrollback.
-- **Floating toolbar** that follows the selection — Copy, Paste and
-  Select all — shown above the selection (below it when there is no room
-  above), instead of the old fixed top bar with its custom "Select" /
-  "Clear" buttons.
-- A plain touch drag no longer starts a selection (it scrolls, like in
-  native apps); a real mouse keeps the classic terminal drag-select.
+- **Real Android-style text selection:** long-press (or double-tap)
+  selects the word under the finger; the still-pressed drag extends the
+  selection word by word. Two drag handles refine either end across
+  lines and scrollback, and a floating Copy / Paste / Select all toolbar
+  follows the selection. A plain touch drag now scrolls (native
+  behavior) instead of starting a selection; mouse drag-select keeps the
+  classic terminal convention.
+- Removed the custom top selection bar with its "Select" / "Clear"
+  buttons — the toolbar now appears attached to the selection itself.
 
 ### Project
-- **Cleanup:** the repo snapshot no longer ships `.git` history, the
-  `build/` directory, `.dart_tool/` or `.flutter-plugins-dependencies` —
-  1118 files / 17 MB became 304 files / 8.4 MB of pure project.
-- The Kotlin tombstone at `com/example/termcode/MainActivity.kt` from
-  v17 is kept (it protects the build from the stale v6 file).
+- **Cleanup:** the delivered snapshot no longer includes `.git`
+  history, `build/`, `.dart_tool/` or `.flutter-plugins-dependencies`
+  (1118 files / 17 MB → 304 files / 8.4 MB). The Kotlin tombstone at
+  `com/example/termcode/MainActivity.kt` from v17 is kept.
+
+---
 
 ## v13 — Terminal & editor polish (0.9.0)
 

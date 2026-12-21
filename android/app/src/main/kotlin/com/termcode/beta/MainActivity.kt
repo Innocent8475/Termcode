@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.os.Environment
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -16,6 +17,31 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == AndroidStoragePermission.REQ_ALL_FILES ||
+            requestCode == AndroidStoragePermission.REQ_LEGACY) {
+            val cb = AndroidStoragePermission.pending
+            AndroidStoragePermission.pending = null
+            cb?.invoke(hasAllFilesAccess())
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == AndroidStoragePermission.REQ_LEGACY) {
+            val cb = AndroidStoragePermission.pending
+            AndroidStoragePermission.pending = null
+            cb?.invoke(grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        }
+    }
+
+    fun hasAllFilesAccess(): Boolean = AndroidStoragePermission.hasAllFilesAccess()
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
@@ -36,10 +62,26 @@ class MainActivity : FlutterActivity() {
                 }
             }
 
+        // Storage permission for "Internal storage": Android 11+ opens the
+        // All-files-access settings screen, Android <= 10 the legacy
+        // runtime dialog. Result mirrors back to Dart on the same call.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "termcode/storage")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "request" -> {
+                        AndroidStoragePermission.request(this) { ok ->
+                            result.success(ok)
+                        }
+                    }
+                    "has" -> result.success(Environment.isExternalStorageLegacy() || hasAllFilesAccess())
+                    else -> result.notImplemented()
+                }
+            }
+
         // Foreground keep-alive: while a terminal session is open the app
         // process — and with it every proot shell — survives the app going
-        // to the background or being swiped away by accident. The Dart side
-        // owns the service's lifetime. The notification carries Exit and
+        // to the background or being swiped away by accident. The Dart
+        // side owns the service's lifetime. The notification carries Exit and
         // Acquire wakelock actions, and the service forwards them to Dart
         // (see TermEvents) so the Flutter side can react even in background.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "termcode/keepalive")
@@ -302,4 +344,32 @@ class TermKeepAliveService : Service() {
             instance?.startForegroundCompat()
         }
     }
+}
+
+/// The Android 11+ / legacy storage permission flow for "Internal storage".
+object AndroidStoragePermission {
+    fun hasAllFilesAccess(): Boolean =
+        Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+
+    fun request(activity: android.app.Activity, done: (Boolean) -> Unit) {
+        if (hasAllFilesAccess()) { done(true); return }
+        try {
+            val intent = Intent(
+                android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                android.net.Uri.parse("package:" + activity.packageName),
+            )
+            activity.startActivityForResult(intent, REQ_ALL_FILES)
+            pending = done
+        } catch (_: Exception) {
+            // exotic ROMs without the settings page: the legacy fallback
+            try {
+                activity.requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_LEGACY)
+                pending = done
+            } catch (_: Exception) { done(false) }
+        }
+    }
+
+    var pending: ((Boolean) -> Unit)? = null
+    const val REQ_ALL_FILES = 7011
+    const val REQ_LEGACY = 7012
 }

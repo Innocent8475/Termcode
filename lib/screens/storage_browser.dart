@@ -9,6 +9,7 @@ import '../storage/fs_entry.dart';
 import '../storage/ftp_file_service.dart';
 import '../storage/models.dart';
 import '../storage/sftp_file_service.dart';
+import '../storage/storage_permissions.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import '../utils/nav.dart';
@@ -145,8 +146,19 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
   bool get _manager => widget.mode == BrowseMode.manager;
   bool get _atRoot => _service != null && _path == _service!.rootPath;
 
-  Future<void> _enter(StorageSource s, {String? path}) async {
+    Future<void> _enter(StorageSource s, {String? path}) async {
     final app = AppScope.read(context);
+    if (s.kind == SourceKind.internal) {
+      // Android 11+ asks for "All files access" (a settings screen), the
+      // older path is a runtime dialog. Denied = a clear toast, not a
+      // silent empty folder.
+      final ok = await StoragePermissions.ensure(context);
+      if (!ok) {
+        if (mounted)
+          showToast(context, 'Storage permission needed to browse files.');
+        return;
+      }
+    }
     if (s.kind == SourceKind.ubuntu && !app.ubuntu.ready) {
       showToast(
         context,
@@ -274,8 +286,9 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
     // connections live on another machine's disk.
     final canTerminal =
         app.realStorage &&
-        _source?.kind == SourceKind.ubuntu &&
-        app.ubuntu.ready;
+        app.ubuntu.ready &&
+        (_source?.kind == SourceKind.ubuntu ||
+            _source?.kind == SourceKind.internal);
     showAppSheet<void>(
       context,
       builder: (ctx) {
@@ -445,8 +458,9 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
     final canTerminal =
         app.realStorage &&
         e.isDir &&
-        _source?.kind == SourceKind.ubuntu &&
-        app.ubuntu.ready;
+        app.ubuntu.ready &&
+        (_source?.kind == SourceKind.ubuntu ||
+            _source?.kind == SourceKind.internal);
     showAppSheet<void>(
       context,
       builder: (ctx) {
@@ -1128,6 +1142,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
           card(
             switch (s.kind) {
               SourceKind.ftp => IconsaxPlusBroken.cloud_connection,
+              SourceKind.internal => IconsaxPlusBroken.mobile,
               SourceKind.ubuntu => IconsaxPlusBroken.cpu,
               _ => IconsaxPlusBroken.mobile,
             },
@@ -1141,6 +1156,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
             ),
             badge: switch (s.kind) {
               SourceKind.ftp => 'FTP',
+              SourceKind.internal => 'phone',
               SourceKind.ubuntu => 'proot',
               _ => null,
             },

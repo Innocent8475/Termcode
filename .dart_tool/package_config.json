@@ -314,42 +314,6 @@
       "languageVersion": "3.2"
     },
     {
-      "name": "permission_handler",
-      "rootUri": "file:///home/innocent/.pub-cache/hosted/pub.dev/permission_handler-12.0.3",
-      "packageUri": "lib/",
-      "languageVersion": "3.5"
-    },
-    {
-      "name": "permission_handler_android",
-      "rootUri": "file:///home/innocent/.pub-cache/hosted/pub.dev/permission_handler_android-13.0.1",
-      "packageUri": "lib/",
-      "languageVersion": "3.5"
-    },
-    {
-      "name": "permission_handler_apple",
-      "rootUri": "file:///home/innocent/.pub-cache/hosted/pub.dev/permission_handler_apple-9.6.5",
-      "packageUri": "lib/",
-      "languageVersion": "3.6"
-    },
-    {
-      "name": "permission_handler_html",
-      "rootUri": "file:///home/innocent/.pub-cache/hosted/pub.dev/permission_handler_html-0.1.4+1",
-      "packageUri": "lib/",
-      "languageVersion": "3.5"
-    },
-    {
-      "name": "permission_handler_platform_interface",
-      "rootUri": "file:///home/innocent/.pub-cache/hosted/pub.dev/permission_handler_platform_interface-4.5.0",
-      "packageUri": "lib/",
-      "languageVersion": "3.12"
-    },
-    {
-      "name": "permission_handler_windows",
-      "rootUri": "file:///home/innocent/.pub-cache/hosted/pub.dev/permission_handler_windows-0.2.4",
-      "packageUri": "lib/",
-      "languageVersion": "3.6"
-    },
-    {
       "name": "pinenacl",
       "rootUri": "file:///home/innocent/.pub-cache/hosted/pub.dev/pinenacl-0.6.0",
       "packageUri": "lib/",

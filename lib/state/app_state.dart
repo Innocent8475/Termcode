@@ -153,9 +153,6 @@ class AppState extends ChangeNotifier {
 
   static Future<AppState> create() async {
     final prefs = await SharedPreferences.getInstance();
-    // terminal sessions are not restored anymore — drop what older
-    // versions left behind (the file/tabs session below is still restored)
-    prefs.remove('termSessions');
     final loaded = await ConfigService.load();
     final cfg = loaded.config;
     final settings = await Settings.load(
@@ -310,6 +307,12 @@ class AppState extends ChangeNotifier {
   List<StorageSource> get sources => [
     if (realStorage) ...[
       StorageSource(
+        id: 'internal',
+        kind: SourceKind.internal,
+        label: 'Internal storage',
+        subtitle: 'Your phone files (/storage/emulated/0)',
+      ),
+      StorageSource(
         id: 'ubuntu',
         kind: SourceKind.ubuntu,
         label: 'Ubuntu',
@@ -337,6 +340,16 @@ class AppState extends ChangeNotifier {
 
   FileService serviceFor(StorageSource s) {
     switch (s.kind) {
+      case SourceKind.internal:
+        // The phone's shared storage. Full read/write needs "All files
+        // access" (MANAGE_EXTERNAL_STORAGE) on Android 11+, or legacy
+        // WRITE_EXTERNAL_STORAGE on <= Android 10 — asked for on first
+        // entry (see storage_browser).
+        return LocalFileService(
+          rootPath: '/storage/emulated/0',
+          id: 'internal',
+          label: 'Internal storage',
+        );
       case SourceKind.ubuntu:
         // Browses the whole container from its / — every folder the
         // terminal can reach (bin, etc, home, …), not just the home folder.
@@ -1103,6 +1116,9 @@ class AppState extends ChangeNotifier {
 
   int _termCounter = 0;
 
+  /// cwd each session was started in, for the restore (session → folder).
+  final Map<TermSession, String?> _termCwds = {};
+
   /// True while a newTerminal() is in flight (its await happens before the
   /// session joins [terms]). Guards the "first open" race: the view mount
   /// used to see terms.isEmpty and started a SECOND shell next to the one
@@ -1127,7 +1143,7 @@ class AppState extends ChangeNotifier {
     bool showWelcome = true,
   }) async {
     if (!ubuntu.ready) return null;
-    if (_termStarting || terms.isNotEmpty && _termStarting) return null;
+    if (_termStarting) return null;
     _termStarting = true;
     try {
       return await _startSession(cwd: cwd, showWelcome: showWelcome);
@@ -1147,6 +1163,7 @@ class AppState extends ChangeNotifier {
       label: 'bash',
       maxLines: settings.i('termScrollback').clamp(500, 10000).toInt(),
     );
+    _termCwds[t] = cwd;
     t.terminal.wordWrapMode = settings.b('termWordWrap');
     t.start(
       argv: ubuntu.launchArgs(cwd: cwd),
@@ -1163,6 +1180,7 @@ class AppState extends ChangeNotifier {
     activeTerm = terms.length - 1;
     notifyListeners();
     _syncKeepAlive();
+    _saveTermSessions();
     return t;
   }
 
@@ -1171,7 +1189,39 @@ class AppState extends ChangeNotifier {
     if (terms.isNotEmpty && !terms.any((t) => t.alive)) {
       _syncKeepAlive(); // last shell died: drop the keep-alive notification
     }
+    _scheduleTermSave(); // debounced: terminal output arrives in bursts
   }
+
+  /// Snapshots of the live sessions (scrollback text + their number), so
+  /// the tabs come back with their content after the app was killed.
+  /// Structural changes save at once; plain output is debounced below —
+  /// a JSON encode per keystroke would hammer SharedPreferences.
+  void _saveTermSessions() {
+    _termSaveTimer?.cancel();
+    if (terms.isEmpty) {
+      if (prefs.getKeys().contains('termSessions')) prefs.remove('termSessions');
+      return;
+    }
+    prefs.setString(
+      'termSessions',
+      jsonEncode([
+        for (final t in terms)
+          {'n': t.title, 's': t.snapshot(), 'c': _termCwdOf(t)},
+      ]),
+    );
+  }
+
+  void _scheduleTermSave() {
+    _termSaveTimer?.cancel();
+    _termSaveTimer = Timer(const Duration(seconds: 2), _saveTermSessions);
+  }
+
+  Timer? _termSaveTimer;
+
+  /// The folder a session was started in (null when none): remembered so a
+  /// restored shell reopens in the same place. Not knowable after the
+  /// fact — tracked at start.
+  String? _termCwdOf(TermSession t) => _termCwds[t];
 
   void _syncKeepAlive() {
     if (realStorage) TermKeepAlive.sync(terms.any((t) => t.alive));
@@ -1192,6 +1242,8 @@ class AppState extends ChangeNotifier {
       t.dispose();
     }
     terms.clear();
+    _termCwds.clear();
+    _saveTermSessions();
     activeTerm = 0;
     showTermTab = false;
     _syncKeepAlive();
@@ -1200,7 +1252,10 @@ class AppState extends ChangeNotifier {
 
   void closeTerminalTab(int i) {
     if (i < 0 || i >= terms.length) return;
-    terms.removeAt(i).dispose();
+    final gone = terms.removeAt(i);
+    _termCwds.remove(gone);
+    gone.dispose();
+    _saveTermSessions();
     activeTerm = terms.isEmpty
         ? 0
         : activeTerm.clamp(0, terms.length - 1).toInt();
@@ -1323,6 +1378,10 @@ class AppState extends ChangeNotifier {
           for (final t in tabs.where((t) => !t.preview && t.isMedia))
             t.path,
         ],
+        // the terminal view state rides along: whether the terminal was
+        // on screen and which session was in front
+        'v': showTermTab,
+        'ti': activeTerm,
       }),
     );
     _stashBuffers();
@@ -1385,7 +1444,35 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  /// Brings the terminal tabs back after the app was killed: one fresh
+  /// shell per saved session, its scrollback replayed from the snapshot
+  /// taken when the app went away (the processes themselves cannot survive
+  /// an engine restart — what the last session showed does).
+  Future<void> _restoreTerminals() async {
+    if (!settings.b('restoreSession') || !ubuntu.ready || terms.isNotEmpty) {
+      return;
+    }
+    final raw = prefs.getString('termSessions');
+    if (raw == null) return;
+    try {
+      final list = jsonDecode(raw) as List;
+      for (final e in list.whereType<Map>()) {
+        final snap = e['s'] as String? ?? '';
+        final t = await _startSession(
+          cwd: e['c'] as String?,
+          showWelcome: false,
+        );
+        if (t != null && snap.isNotEmpty) {
+          t.restoreSnapshot(snap);
+          // the replay is history; the shell continues after it
+          t.terminal.write('\r\n');
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<void> restoreSession() async {
+    await _restoreTerminals();
     final raw = prefs.getString('session');
     if (raw != null && settings.b('restoreSession')) {
       try {
@@ -1441,6 +1528,8 @@ class AppState extends ChangeNotifier {
               }
               final a = (j['a'] as num?)?.toInt() ?? -1;
               if (a >= 0 && a < tabs.length) setActive(a);
+              final v = j['v'] as bool? ?? false;
+              if (v && terms.isNotEmpty) toggleTerminal(true);
             }
             return;
           }
@@ -1479,8 +1568,19 @@ class AppState extends ChangeNotifier {
     await openFile(path);
   }
 
+  /// Called when the app goes to the background or is about to die:
+  /// flush everything the next launch restores (dirty buffers, terminal
+  /// snapshots, the open-tab state) synchronously.
+  void persistForShutdown() {
+    _stashTimer?.cancel();
+    _stashBuffers();
+    _saveSession();
+    _saveTermSessions();
+  }
+
   @override
   void dispose() {
+    _termSaveTimer?.cancel();
     for (final t in tabs) {
       t.dispose();
     }
