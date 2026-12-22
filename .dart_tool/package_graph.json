@@ -5,7 +5,7 @@
   "packages": [
     {
       "name": "termcode",
-      "version": "0.9.6+19",
+      "version": "0.9.8+21",
       "dependencies": [
         "crypto",
         "dartssh2",

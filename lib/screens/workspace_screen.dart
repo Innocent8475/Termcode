@@ -1,11 +1,10 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config/app_config.dart';
 import '../state/app_state.dart';
 import '../theme/app_colors.dart';
-import '../widgets/sheets.dart';
 import 'editor_view.dart';
+import 'file_actions.dart';
 import 'sidebar.dart';
 
 /// Push drawer: the sidebar sits behind, the editor card slides right to reveal it.
@@ -18,7 +17,6 @@ class WorkspaceScreen extends StatefulWidget {
 
 class _WorkspaceScreenState extends State<WorkspaceScreen>
     with WidgetsBindingObserver, SingleTickerProviderStateMixin {
-  bool _confirmingExit = false;
 
   @override
   void initState() {
@@ -81,35 +79,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen>
       builder: (context, _) {
         final t = _t.value;
         return PopScope(
-          canPop: t == 0 && !_confirmingExit,
+          // NEVER pop on back directly: every back press must run through
+          // the handler (close drawer / confirm exit). With canPop: true
+          // at the root, the route popped immediately and the app died
+          // without ever showing the exit dialog.
+          canPop: false,
           onPopInvokedWithResult: (didPop, _) async {
             if (didPop) return;
             if (t > 0) {
               _close();
               return;
             }
-            // back at the root: ask once before killing the app — the
-            // terminal sessions (and any unsaved work) die with it
-            final app = AppScope.read(context);
-            if (!app.settings.b('confirmExit')) {
-              SystemNavigator.pop();
-              return;
-            }
-            _confirmingExit = true;
-            final ok = await confirmDialog(
-              context,
-              title: 'Exit TermCode?',
-              message: app.terms.any((x) => x.alive)
-                  ? 'Terminal sessions stop running. Unsaved files stay '
-                      'stashed and come back on the next start.'
-                  : 'Unsaved files stay stashed and come back on the next '
-                      'start.',
-              confirmLabel: 'Exit',
-              destructive: true,
-            );
-            _confirmingExit = false;
-            if (!context.mounted) return;
-            if (ok) SystemNavigator.pop();
+            // back at the root: the one shared exit path
+            await maybeExitTermCode(context);
           },
           child: Scaffold(
             backgroundColor: c.bg,

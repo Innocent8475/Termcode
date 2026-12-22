@@ -377,13 +377,24 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  /// The storage permission grant, as an explicit step: Android 11+ opens
-  /// the All-files-access settings screen, Android <= 10 the legacy runtime
-  /// dialog. The granted state is shown right here.
+  /// The storage permission grant, as an explicit step. The state is only
+  /// ever what the REAL check says: unknown until checked (nothing
+  /// displays "granted" on a guess), re-read after returning from the
+  /// system settings screen, and never claimed when the user did not
+  /// grant. Android 11+ opens the All-files-access screen, <= 10 the
+  /// legacy runtime dialog.
   Widget _storage(BuildContext context, double g) {
-    final c = context.c;
     final app = AppScope.of(context);
-    final granted = app.realStorage && StoragePermissions.granted;
+    if (!app.realStorage) {
+      // nothing to grant on this platform (desktop/web/demo): say so
+      // plainly instead of running a meaningless flow
+      return _storageNoPermissionNeeded(context, g);
+    }
+    return _StorageStep(g: g);
+  }
+
+  Widget _storageNoPermissionNeeded(BuildContext context, double g) {
+    final c = context.c;
     return ListView(
       padding: EdgeInsets.fromLTRB(g, 36, g, 16),
       children: [
@@ -404,44 +415,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         _title(
           context,
           'Storage access',
-          'TermCode edits the files on your phone. Granting access once '
-          'here (Android 11+ shows the All-files-access screen, older '
-          'versions a dialog) unlocks the file manager and the editor for '
-          'your storage; the Ubuntu terminal inside needs no permission '
-          'of its own.',
-        ),
-        const SizedBox(height: 26),
-        Center(
-          child: Column(
-            children: [
-              AppButton(
-                label: granted ? 'Granted' : 'Grant storage access',
-                icon: granted
-                    ? IconsaxPlusBroken.tick_circle
-                    : IconsaxPlusBroken.folder_open,
-                onTap: granted
-                    ? null
-                    : () async {
-                        final ok = await StoragePermissions.ensure(context);
-                        if (ok && context.mounted) {
-                          setState(() {});
-                          showToast(
-                            context,
-                            'Storage access granted',
-                          );
-                        }
-                      },
-              ),
-              const SizedBox(height: 12),
-              Text(
-                granted
-                    ? 'Granted — everything is ready.'
-                    : 'You can also grant it later, from the file manager.',
-                textAlign: TextAlign.center,
-                style: AppText.small.copyWith(color: c.muted),
-              ),
-            ],
-          ),
+          'This build needs no storage permission: the Ubuntu terminal '
+          'and the demo files live inside the app itself.',
         ),
       ],
     );
@@ -498,4 +473,151 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       ],
     );
   }
+}
+
+/// The storage step as its own stateful widget: it OWNS the permission
+/// state and keeps it honest.
+///   - null/unknown: a check has not run yet (spinner text, no claims)
+///   - false: really not granted (red dot, "Grant" button stays)
+///   - true: the REAL check says granted (green, button turns inert)
+/// The check runs on entry and again every time the app resumes (back
+/// from the All-files-access settings screen): whatever the user did
+/// there, THIS screen shows the truth a moment later.
+class _StorageStep extends StatefulWidget {
+  const _StorageStep({required this.g});
+  final double g;
+  @override
+  State<_StorageStep> createState() => _StorageStepState();
+}
+
+class _StorageStepState extends State<_StorageStep> with WidgetsBindingObserver {
+  bool? _granted; // null = not checked yet
+  bool _checking = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _recheck();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // back from the settings screen (or any leave): re-read the REAL
+    // state, so a denied grant can never linger as "granted"
+    if (state == AppLifecycleState.resumed) _recheck();
+  }
+
+  Future<void> _recheck() async {
+    if (!mounted) return;
+    setState(() => _checking = true);
+    final ok = await StoragePermissions.has();
+    if (!mounted) return;
+    setState(() {
+      _granted = ok;
+      _checking = false;
+    });
+  }
+
+  Future<void> _grant() async {
+    final ok = await StoragePermissions.ensure(context);
+    if (!mounted) return;
+    setState(() {
+      _granted = ok;
+      _checking = false;
+    });
+    if (ok) {
+      showToast(context, 'Storage access granted');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final granted = _granted == true;
+    final checked = _granted != null && !_checking;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(widget.g, 36, widget.g, 16),
+      children: [
+        Container(
+          width: 72,
+          height: 72,
+          decoration: BoxDecoration(
+            color: c.neutral,
+            borderRadius: context.rad('card'),
+          ),
+          child: Icon(
+            IconsaxPlusBroken.mobile,
+            size: 34,
+            color: c.ink,
+          ),
+        ),
+        const SizedBox(height: 26),
+        _storageTitle(
+          context,
+          'Storage access',
+          'TermCode edits the files on your phone. Granting access once '
+          'here (Android 11+ shows the All-files-access screen, older '
+          'versions a dialog) unlocks the file manager and the editor for '
+          'your storage; the Ubuntu terminal inside needs no permission '
+          'of its own.',
+        ),
+        const SizedBox(height: 26),
+        Center(
+          child: Column(
+            children: [
+              AppButton(
+                label: granted
+                    ? 'Granted'
+                    : (_checking ? 'Checking…' : 'Grant storage access'),
+                icon: granted
+                    ? IconsaxPlusBroken.tick_circle
+                    : IconsaxPlusBroken.folder_open,
+                onTap: granted ? null : (_checking ? null : _grant),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                granted
+                    ? 'Granted — everything is ready.'
+                    : (checked
+                          ? 'Not granted yet — the file manager will ask '
+                            'again when you need it.'
+                          : 'Checking the current permission state…'),
+                textAlign: TextAlign.center,
+                style: AppText.small.copyWith(color: c.muted),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+
+/// Title + subtitle block for the storage step (its state class cannot
+/// reach the OnboardingScreen instance method).
+Widget _storageTitle(BuildContext context, String t, String sub) {
+  final c = context.c;
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        t,
+        style: AppText.pageTitle.copyWith(
+          color: c.ink,
+          fontSize: 28,
+          height: 1.15,
+        ),
+      ),
+      const SizedBox(height: 10),
+      Text(sub, style: AppText.body.copyWith(color: c.muted, fontSize: 16)),
+    ],
+  );
 }

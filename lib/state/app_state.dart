@@ -1634,9 +1634,10 @@ class AppState extends ChangeNotifier {
           showWelcome: false,
         );
         if (t != null && snap.isNotEmpty) {
-          t.restoreSnapshot(snap);
-          // the replay is history; the shell continues after it
-          t.terminal.write('\r\n');
+          // deferred: the replay waits for the shell's first output (its
+          // prompt), so the erase+replay lands on the prompt's line
+          // instead of racing it to a random position
+          t.restoreAfterFirstOutput(snap);
         }
       }
     } catch (_) {}

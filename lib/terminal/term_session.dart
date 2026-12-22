@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -63,7 +64,13 @@ class TermSession extends ChangeNotifier {
       pty.output
           .cast<List<int>>()
           .transform(const Utf8Decoder(allowMalformed: true))
-          .listen(terminal.write);
+          .listen((data) {
+        // a pending restore waits for exactly this: the shell's first
+        // output (its prompt). Replay now and the erase/replay always
+        // lands on the prompt's line, never below it.
+        if (_pendingRestore != null) _flushPendingRestore();
+        terminal.write(data);
+      });
       pty.exitCode.then((code) {
         alive = false;
         exitCode = code;
@@ -111,6 +118,45 @@ class TermSession extends ChangeNotifier {
       notifyListeners();
     }
     _pty?.write(Uint8List.fromList(utf8.encode(d)));
+  }
+
+  /// Replays a saved snapshot AFTER the fresh shell has printed its first
+  /// output. A plain "restore now" races the shell: the prompt arrives
+  /// 100–500 ms after spawn, so whether it lands before or after the
+  /// replay is luck — the prompt then appears one line below where it
+  /// belongs. Waiting for the first output makes the order deterministic:
+  /// the erase + replay always overwrite the prompt's line.
+  void restoreAfterFirstOutput(String text) {
+    // a pending restore is armed; the pty's first output (the shell's
+    // prompt) or a 3s timeout flushes it (see the pty output listener)
+    _pendingRestore = text;
+    _restoreTimer?.cancel();
+    _restoreTimer = Timer(const Duration(seconds: 3), () {
+      // no output came (dead shell path): replay anyway so the history
+      // is never silently dropped
+      _flushPendingRestore();
+    });
+  }
+
+  String? _pendingRestore;
+  Timer? _restoreTimer;
+
+  void _flushPendingRestore() {
+    final text = _pendingRestore;
+    _pendingRestore = null;
+    _restoreTimer?.cancel();
+    _restoreTimer = null;
+    if (text == null || text.isEmpty) return;
+    restoreSnapshot(text);
+  }
+
+  /// Test hook: injects "pty output" without a real pty, driving the same
+  /// first-output path a live shell takes (the pending restore flushes
+  /// before the bytes land).
+  @visibleForTesting
+  void testSimulatePtyOutput(String data) {
+    if (_pendingRestore != null) _flushPendingRestore();
+    terminal.write(data);
   }
 
   void toggleCtrl() {
@@ -179,6 +225,8 @@ class TermSession extends ChangeNotifier {
 
   @override
   void dispose() {
+    _restoreTimer?.cancel();
+    _pendingRestore = null;
     _pty?.kill();
     super.dispose();
   }

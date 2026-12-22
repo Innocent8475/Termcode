@@ -23,6 +23,8 @@ class MainActivity : FlutterActivity() {
             requestCode == AndroidStoragePermission.REQ_LEGACY) {
             val cb = AndroidStoragePermission.pending
             AndroidStoragePermission.pending = null
+            // the REAL state after the trip: never the request code's
+            // result — the user may have come back without granting
             cb?.invoke(hasAllFilesAccess())
         }
     }
@@ -45,6 +47,9 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         TransferProgressNotifier.appContext = applicationContext
+        // the <= Android 10 permission check reads the real grant state
+        // from the app context
+        AndroidStoragePermission.appContext = applicationContext
 
         // Small env shim: tells Dart where the APK's native libraries were
         // extracted to (proot and its loader run from there) and which ABI
@@ -74,7 +79,11 @@ class MainActivity : FlutterActivity() {
                             result.success(ok)
                         }
                     }
-                    "has" -> result.success(Environment.isExternalStorageLegacy() || hasAllFilesAccess())
+                    // the REAL state only: hasAllFilesAccess() reads
+                    // isExternalStorageManager() on 11+ and the actual
+                    // WRITE_EXTERNAL_STORAGE grant on <= 10. The legacy
+                    // flag alone was never a grant.
+                    "has" -> result.success(hasAllFilesAccess())
                     else -> result.notImplemented()
                 }
             }
@@ -454,21 +463,46 @@ object TransferProgressNotifier {
 }
 
 /// The Android 11+ / legacy storage permission flow for "Internal storage".
+/// Every "is it granted" answer comes from the REAL system state — never
+/// an assumption: Android 11+ reads isExternalStorageManager(), Android
+/// <= 10 reads the actual WRITE_EXTERNAL_STORAGE grant. The UI must never
+/// be able to claim a grant that does not exist.
 object AndroidStoragePermission {
+    /// The REAL grant state. API 30+: All-files-access. API <= 29: the
+    /// actual WRITE_EXTERNAL_STORAGE runtime grant (may be revoked any
+    /// time from settings — this reads it fresh every call).
     fun hasAllFilesAccess(): Boolean =
-        Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+        if (Build.VERSION.SDK_INT >= 30) {
+            Environment.isExternalStorageManager()
+        } else {
+            appContext?.let {
+                it.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            } ?: false
+        }
+
+    /// The application context for the <= 29 permission check; set from
+    /// MainActivity (process-wide, always alive while the UI is).
+    @Volatile var appContext: android.content.Context? = null
 
     fun request(activity: android.app.Activity, done: (Boolean) -> Unit) {
         if (hasAllFilesAccess()) { done(true); return }
-        try {
-            val intent = Intent(
-                android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                android.net.Uri.parse("package:" + activity.packageName),
-            )
-            activity.startActivityForResult(intent, REQ_ALL_FILES)
-            pending = done
-        } catch (_: Exception) {
-            // exotic ROMs without the settings page: the legacy fallback
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                val intent = Intent(
+                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    android.net.Uri.parse("package:" + activity.packageName),
+                )
+                activity.startActivityForResult(intent, REQ_ALL_FILES)
+                pending = done
+            } catch (_: Exception) {
+                // exotic ROMs without the settings page: the legacy fallback
+                try {
+                    activity.requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_LEGACY)
+                    pending = done
+                } catch (_: Exception) { done(false) }
+            }
+        } else {
             try {
                 activity.requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), REQ_LEGACY)
                 pending = done

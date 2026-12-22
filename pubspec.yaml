@@ -48,6 +48,7 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/branding/
     - assets/config/
     - assets/themes/
     - assets/changelog.md

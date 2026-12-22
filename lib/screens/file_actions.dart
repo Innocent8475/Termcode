@@ -497,3 +497,27 @@ Future<void> openTerminalFlow(
   app.toggleTerminal(true);
   await u.install();
 }
+
+/// The ONE exit path of the app: the Android back button at the root
+/// and every "Exit TermCode" menu item land here. With the confirm
+/// setting on, the dialog asks first (the shell sessions and unsaved
+/// buffers die with the process); off means an immediate exit.
+Future<void> maybeExitTermCode(BuildContext context) async {
+  final app = AppScope.read(context);
+  if (!app.settings.b('confirmExit')) {
+    SystemNavigator.pop();
+    return;
+  }
+  final ok = await confirmDialog(
+    context,
+    title: 'Exit TermCode?',
+    message: app.terms.any((x) => x.alive)
+        ? 'Terminal sessions stop running. Unsaved files stay '
+            'stashed and come back on the next start.'
+        : 'Unsaved files stay stashed and come back on the next start.',
+    confirmLabel: 'Exit',
+    destructive: true,
+  );
+  if (!context.mounted) return;
+  if (ok) SystemNavigator.pop();
+}

@@ -236,7 +236,10 @@ void showEditorMenu(BuildContext context) {
             icon: IconsaxPlusBroken.close_circle,
             label: 'Exit TermCode',
             danger: true,
-            onTap: () => run(SystemNavigator.pop),
+            // the same exit the back button takes: with the confirm
+            // setting on, the dialog asks first — a raw pop would kill
+            // the app (and its shells) with no chance to save
+            onTap: () => run(() => maybeExitTermCode(context)),
           ),
         ],
       );
