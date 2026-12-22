@@ -1,11 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The launch splash: Nord's background (the app's default dark theme)
-     with the app logo centered; removed once Flutter draws its first frame. -->
+<!-- The launch splash: AMOLED black (the app's default dark theme since
+     v23) — the Flutter engine draws over it on the first frame. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/nord_bg" />
-    <item>
-        <bitmap
-            android:gravity="center"
-            android:src="@mipmap/ic_launcher_foreground" />
-    </item>
+    <item android:drawable="@color/splash_bg" />
 </layer-list>

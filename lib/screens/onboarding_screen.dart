@@ -7,8 +7,10 @@ import '../theme/app_colors.dart';
 import '../theme/app_text.dart';
 import '../theme/editor_fonts.dart';
 import '../widgets/app_button.dart';
+import '../widgets/toast.dart';
 import '../widgets/pressable.dart';
 import 'file_actions.dart';
+import '../storage/storage_permissions.dart';
 
 /// First launch: welcome, look, storage access, done.
 class OnboardingScreen extends StatefulWidget {
@@ -375,8 +377,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
+  /// The storage permission grant, as an explicit step: Android 11+ opens
+  /// the All-files-access settings screen, Android <= 10 the legacy runtime
+  /// dialog. The granted state is shown right here.
   Widget _storage(BuildContext context, double g) {
     final c = context.c;
+    final app = AppScope.of(context);
+    final granted = app.realStorage && StoragePermissions.granted;
     return ListView(
       padding: EdgeInsets.fromLTRB(g, 36, g, 16),
       children: [
@@ -388,7 +395,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             borderRadius: context.rad('card'),
           ),
           child: Icon(
-            IconsaxPlusBroken.command_square,
+            IconsaxPlusBroken.mobile,
             size: 34,
             color: c.ink,
           ),
@@ -396,17 +403,45 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         const SizedBox(height: 26),
         _title(
           context,
-          'Ubuntu inside',
-          'A real Ubuntu 24.04 root filesystem runs on your phone — the '
-          'editor and the terminal share the same files. Your storage is at '
-          '~/storage (downloads, documents, all of it), no permissions to '
-          'grant, nothing leaves your device.',
+          'Storage access',
+          'TermCode edits the files on your phone. Granting access once '
+          'here (Android 11+ shows the All-files-access screen, older '
+          'versions a dialog) unlocks the file manager and the editor for '
+          'your storage; the Ubuntu terminal inside needs no permission '
+          'of its own.',
         ),
         const SizedBox(height: 26),
-        Text(
-          'FTP, FTPS and SFTP connections can be added later from '
-          'Settings > Connections.',
-          style: AppText.small.copyWith(color: c.muted),
+        Center(
+          child: Column(
+            children: [
+              AppButton(
+                label: granted ? 'Granted' : 'Grant storage access',
+                icon: granted
+                    ? IconsaxPlusBroken.tick_circle
+                    : IconsaxPlusBroken.folder_open,
+                onTap: granted
+                    ? null
+                    : () async {
+                        final ok = await StoragePermissions.ensure(context);
+                        if (ok && context.mounted) {
+                          setState(() {});
+                          showToast(
+                            context,
+                            'Storage access granted',
+                          );
+                        }
+                      },
+              ),
+              const SizedBox(height: 12),
+              Text(
+                granted
+                    ? 'Granted — everything is ready.'
+                    : 'You can also grant it later, from the file manager.',
+                textAlign: TextAlign.center,
+                style: AppText.small.copyWith(color: c.muted),
+              ),
+            ],
+          ),
         ),
       ],
     );

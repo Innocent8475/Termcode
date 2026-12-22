@@ -10,6 +10,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/pressable.dart';
 import '../../widgets/toast.dart';
 import 'settings_widgets.dart';
+import 'theme_import.dart';
 
 /// Every theme JSON found in assets/themes and TermCode/themes.
 class ThemesPage extends StatelessWidget {
@@ -159,6 +160,12 @@ class ThemesPage extends StatelessWidget {
           footer:
               'Add a theme JSON file to assets/themes/ (needs a rebuild) or to:\n${AppPaths.themesDir}\nthen reload. _template.json there is a ready example.',
           rows: [
+            SRow(
+              icon: IconsaxPlusBroken.import_1,
+              title: 'Import theme',
+              subtitle: 'Pick a theme JSON from any storage',
+              onTap: () => importThemeFlow(context),
+            ),
             SRow(
               icon: IconsaxPlusBroken.refresh,
               title: 'Reload themes',

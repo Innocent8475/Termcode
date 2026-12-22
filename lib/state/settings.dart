@@ -15,11 +15,14 @@ class Settings {
   final Map<String, Object?> _m;
 
   static const Map<String, Object?> defaults = {
-    // appearance
+    // appearance (v23: the default dark theme is AMOLED — pure black)
     'themeId': 'warm_light',
     'followSystem': true,
     'lightThemeId': 'warm_light',
-    'darkThemeId': 'nord',
+    'darkThemeId': 'amoled',
+    // a deliberate theme pick pins the stored ids; default migrations
+    // (Nord → AMOLED) then leave them alone
+    'themeTouched': false,
     // editor
     'editorFont': 'CascadiaCode',
     'editorFontWeight': 'normal',
@@ -81,6 +84,14 @@ class Settings {
     'termFontSize': {13.5: 12},
   };
 
+  /// String defaults that moved: a stored value still equal to an old
+  /// default follows the new one — but only until the user picks a theme
+  /// themselves ('themeTouched'); an explicit choice is never migrated.
+  /// v23: the dark default moved Nord → AMOLED.
+  static const Map<String, Map<String, String>> _stringDefaultMigrations = {
+    'darkThemeId': {'nord': 'amoled'},
+  };
+
   static Future<Settings> load(
     SharedPreferences prefs, {
     Map<String, Object?> extra = const {},
@@ -91,10 +102,15 @@ class Settings {
       try {
         final j = jsonDecode(raw);
         if (j is Map) {
+          final touched = j['themeTouched'] == true;
           j.forEach((k, v) {
             if (k is String && defaults.containsKey(k) && v != null) {
               if (v is num && _defaultMigrations[k]?[v.toDouble()] != null) {
                 v = _defaultMigrations[k]![v.toDouble()];
+              }
+              if (v is String && !touched) {
+                final moved = _stringDefaultMigrations[k]?[v];
+                if (moved != null) v = moved;
               }
               m[k] = v;
             }

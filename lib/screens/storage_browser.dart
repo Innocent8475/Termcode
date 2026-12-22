@@ -100,12 +100,12 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
       if (s.id != id) continue;
       // a not-yet-installed Ubuntu must not auto-open into a toast
       if (s.kind == SourceKind.ubuntu && !app.ubuntu.ready) return;
-      // The Ubuntu file manager always opens in ~/storage — the phone
-      // files the container maps — never in some last-browsed system dir.
+      // The Ubuntu file manager always opens in the container's home
+      // (/home/dev) — never in some last-browsed system dir.
       await _enter(
         s,
         path: s.kind == SourceKind.ubuntu
-            ? '${app.ubuntu.home}/storage'
+            ? app.ubuntu.home
             : (path.isEmpty ? null : path),
       );
       return;
@@ -126,10 +126,12 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
   void dispose() {
     _rememberDir();
     _searchCtl.dispose();
-    // The clipboard lives only inside the manager: closing it clears the
-    // cut/copy state (a dangling "cut" would keep dimming rows elsewhere)
-    final app = AppScope.read(context);
-    app.clip = null;
+    // A dangling CUT would keep dimming rows elsewhere — it is dropped.
+    // A COPY stays: pasting somewhere after closing the manager is the
+    // normal flow (the tree's Paste entry needs it).
+    if (AppScope.read(context).clip?.cut == true) {
+      AppScope.read(context).clip = null;
+    }
     super.dispose();
   }
 
@@ -1158,7 +1160,7 @@ class _StorageBrowserScreenState extends State<StorageBrowserScreen> {
             () => _enter(
               s,
               path: s.kind == SourceKind.ubuntu
-                  ? '${AppScope.read(context).ubuntu.home}/storage'
+                  ? AppScope.read(context).ubuntu.home
                   : null,
             ),
             badge: switch (s.kind) {

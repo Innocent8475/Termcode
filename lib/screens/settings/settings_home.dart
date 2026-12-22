@@ -15,6 +15,7 @@ import '../../widgets/pressable.dart';
 import '../../widgets/sheets.dart';
 import '../../widgets/toast.dart';
 import 'connections_page.dart';
+import 'licenses_page.dart';
 import 'settings_widgets.dart';
 import 'themes_page.dart';
 
@@ -306,11 +307,54 @@ const _entries = <_Entry>[
   ),
   // about
   _Entry(
+    IconsaxPlusBroken.setting_2,
+    'Confirm before closing app',
+    'Ask on the back button',
+    'App',
+    toggleKey: 'confirmExit',
+    keywords: 'exit close quit back',
+  ),
+  _Entry(
+    IconsaxPlusBroken.text,
+    'App text size',
+    'Scale the whole interface',
+    'App',
+    keywords: 'text size scale interface',
+  ),
+  _Entry(
+    IconsaxPlusBroken.edit_2,
+    'Edit config.json',
+    'Open it in the editor',
+    'App',
+    keywords: 'config json advanced',
+  ),
+  _Entry(
+    IconsaxPlusBroken.refresh_circle,
+    'Reset config to defaults',
+    'Restore the default config',
+    'App',
+    keywords: 'config reset defaults',
+  ),
+  _Entry(
+    IconsaxPlusBroken.refresh,
+    'Reset all settings',
+    'Everything back to defaults',
+    'App',
+    keywords: 'settings reset defaults',
+  ),
+  _Entry(
     IconsaxPlusBroken.info_circle,
-    'Version, config files',
+    'Version, licenses',
     'About',
     'About',
-    keywords: 'about reset reload',
+    keywords: 'about version licenses',
+  ),
+  _Entry(
+    IconsaxPlusBroken.medal_star,
+    'Open-source licenses',
+    'The packages TermCode builds on',
+    'About',
+    keywords: 'license open source oss mit apache',
   ),
 ];
 
@@ -338,6 +382,7 @@ class _SettingsHomeState extends State<SettingsHome> {
       'Terminal' => const TerminalSettingsPage(),
       'Git' => const GitSettingsPage(),
       'Storage & connections' => const ConnectionsPage(),
+      'App' => const AppSettingsPage(),
       'About' => const AboutPage(),
       _ => const SettingsHome(),
     });
@@ -498,9 +543,15 @@ class _SettingsHomeState extends State<SettingsHome> {
               onTap: () => pushPage(context, const ConnectionsPage()),
             ),
             SNav(
+              icon: IconsaxPlusBroken.mobile_programming,
+              title: 'App',
+              subtitle: 'Config, text size, reset, exit',
+              onTap: () => pushPage(context, const AppSettingsPage()),
+            ),
+            SNav(
               icon: IconsaxPlusBroken.info_circle,
               title: 'About',
-              subtitle: 'Version, config files',
+              subtitle: 'Version, licenses',
               onTap: () => pushPage(context, const AboutPage()),
             ),
           ],
@@ -796,18 +847,6 @@ class FilesSettingsPage extends StatelessWidget {
               subtitle: 'One automatic retry after a failed operation',
               value: st.b('retryRemote'),
               onChanged: (v) => s.setSetting('retryRemote', v),
-            ),
-          ],
-        ),
-        SGroup(
-          label: 'App',
-          rows: [
-            SToggle(
-              icon: IconsaxPlusBroken.logout,
-              title: 'Confirm before exiting',
-              subtitle: 'Ask when back closes the app',
-              value: st.b('confirmExit'),
-              onChanged: (v) => s.setSetting('confirmExit', v),
             ),
           ],
         ),
@@ -1152,52 +1191,53 @@ class _GitKeyPageState extends State<_GitKeyPage> {
   }
 }
 
-// -------------------------------------------------------------------- about
+// --------------------------------------------------------------------- app
 
-class AboutPage extends StatelessWidget {
-  const AboutPage({super.key});
-
-  static const version = '0.9.6';
+/// Application-wide settings: the config file (edit / reload / reset),
+/// the app text size, the reset switch, and the exit confirmation.
+class AppSettingsPage extends StatelessWidget {
+  const AppSettingsPage({super.key});
 
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
+    final st = s.settings;
     final c = context.c;
     return SettingsScaffold(
-      title: 'About',
+      title: 'App',
       children: [
         SGroup(
+          label: 'Text size',
+          footer: 'Moves the whole app together - menus, buttons, lists. '
+              'The code editor and terminal keep their own font sizes.',
           rows: [
-            const SInfo(
-              icon: IconsaxPlusBroken.info_circle,
-              title: 'Version',
-              value: version,
-            ),
-            SRow(
-              icon: IconsaxPlusBroken.document_text,
-              title: 'Changelog',
-              subtitle: 'What changed in this and previous versions',
-              onTap: () => pushPage(context, const ChangelogPage()),
-            ),
-            SInfo(
+            SSlider(
               icon: IconsaxPlusBroken.text,
-              title: 'UI font',
-              value: s.config.uiFont,
-            ),
-            SInfo(
-              icon: IconsaxPlusBroken.code_1,
-              title: 'Code font',
-              value: s.config.monoFont,
-            ),
-            SInfo(
-              icon: IconsaxPlusBroken.mobile,
-              title: 'Storage',
-              value: s.realStorage ? 'Real (Android)' : 'Demo (in memory)',
+              title: 'App text size',
+              value: st.d('textScale'),
+              min: 0.85,
+              max: 1.3,
+              divisions: 9,
+              format: (v) =>
+                  v == 1.0 ? 'Default' : '${((v - 1) * 100).round()}%',
+              onChanged: (v) => s.setSetting('textScale', v),
             ),
           ],
         ),
         SGroup(
-          label: 'Config files',
+          label: 'Behaviour',
+          rows: [
+            SToggle(
+              icon: IconsaxPlusBroken.logout,
+              title: 'Confirm before closing app',
+              subtitle: 'Back at the root asks before the app exits',
+              value: st.b('confirmExit'),
+              onChanged: (v) => s.setSetting('confirmExit', v),
+            ),
+          ],
+        ),
+        SGroup(
+          label: 'Config file',
           footer:
               'The config file applies live: saving it in the editor reloads '
               'every theme and setting it defines. Theme JSON files live '
@@ -1268,7 +1308,8 @@ class AboutPage extends StatelessWidget {
                 final ok = await confirmDialog(
                   context,
                   title: 'Reset settings?',
-                  message: 'All editor, file and terminal settings return to defaults.',
+                  message:
+                      'All editor, file and terminal settings return to defaults.',
                   confirmLabel: 'Reset',
                   destructive: true,
                 );
@@ -1277,6 +1318,76 @@ class AboutPage extends StatelessWidget {
             ),
           ],
         ),
+      ],
+    );
+  }
+}
+
+// -------------------------------------------------------------------- about
+
+class AboutPage extends StatelessWidget {
+  const AboutPage({super.key});
+
+  static const version = '0.9.8';
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final c = context.c;
+    return SettingsScaffold(
+      title: 'About',
+      children: [
+        SGroup(
+          rows: [
+            const SInfo(
+              icon: IconsaxPlusBroken.info_circle,
+              title: 'Version',
+              value: version,
+            ),
+            SRow(
+              icon: IconsaxPlusBroken.document_text,
+              title: 'Changelog',
+              subtitle: 'What changed in this and previous versions',
+              onTap: () => pushPage(context, const ChangelogPage()),
+            ),
+            SRow(
+              icon: IconsaxPlusBroken.medal_star,
+              title: 'Open-source licenses',
+              subtitle: 'The packages TermCode is built from',
+              onTap: () => pushPage(context, const LicensesPage()),
+            ),
+            SInfo(
+              icon: IconsaxPlusBroken.text,
+              title: 'UI font',
+              value: s.config.uiFont,
+            ),
+            SInfo(
+              icon: IconsaxPlusBroken.code_1,
+              title: 'Code font',
+              value: s.config.monoFont,
+            ),
+            SInfo(
+              icon: IconsaxPlusBroken.mobile,
+              title: 'Storage',
+              value: s.realStorage ? 'Real (Android)' : 'Demo (in memory)',
+            ),
+          ],
+        ),
+        if (s.configErrors.isNotEmpty)
+          SGroup(
+            label: 'Config problems',
+            footer: 'The config tools moved to Settings > App.',
+            rows: [
+              for (final e in s.configErrors)
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    e,
+                    style: AppText.caption.copyWith(color: c.danger),
+                  ),
+                ),
+            ],
+          ),
       ],
     );
   }

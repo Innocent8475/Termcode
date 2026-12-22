@@ -41,7 +41,9 @@ class _TerminalSurfaceState extends State<TerminalSurface> {
           app.showTermTab &&
           app.terms.isEmpty &&
           !app.termStarting) {
-        app.newTerminal(showWelcome: false);
+        // an auto-opened shell greets: right after the Ubuntu install
+        // finishes, the first shell must not come up empty
+        app.newTerminal(showWelcome: true);
       }
     }
   }
@@ -63,7 +65,9 @@ class _TerminalSurfaceState extends State<TerminalSurface> {
         app.showTermTab &&
         app.terms.isEmpty &&
         !app.termStarting) {
-      app.newTerminal(showWelcome: false);
+      // an auto-opened shell greets: right after the Ubuntu install
+      // finishes, the first shell must not come up empty
+      app.newTerminal(showWelcome: true);
     }
     setState(() {});
   }

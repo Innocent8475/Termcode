@@ -16,6 +16,10 @@ import 'terminal/ubuntu_service.dart';
 import 'theme/app_text.dart';
 import 'theme/app_theme.dart';
 
+/// The app's navigator: openConfigInEditor pops back to the workspace
+/// root with it — the config editor opens in front, never behind settings.
+final navigatorKey = GlobalKey<NavigatorState>();
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // design.md §7.1: edge to edge, the page draws under the status bar.
@@ -101,6 +105,7 @@ class _TermCodeAppState extends State<TermCodeApp> with WidgetsBindingObserver {
               ),
               child: child!,
             ),
+            navigatorKey: navigatorKey,
             home: s.onboarded
                 ? const WorkspaceScreen()
                 : const OnboardingScreen(),

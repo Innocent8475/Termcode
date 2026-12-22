@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="nord_bg">#2E3440</color>
+    <!-- v23: the default dark theme is AMOLED — pure black, the launch
+         splash sits on it (was Nord's #2E3440) -->
+    <color name="splash_bg">#000000</color>
 </resources>

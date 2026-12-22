@@ -91,9 +91,9 @@ class _TabsRow extends StatelessWidget {
           const SizedBox(width: 6),
           b(SidebarPanel.search, IconsaxPlusBroken.search_normal_1),
           const SizedBox(width: 6),
+          // v24: the two icons were swapped — Git shows the git icon
+          // (code_circle) and Symbols the symbols icon (hierarchy)
           b(SidebarPanel.git, IconsaxPlusBroken.code_circle),
-          const SizedBox(width: 6),
-          b(SidebarPanel.outline, IconsaxPlusBroken.hierarchy_2),
           const SizedBox(width: 6),
           b(SidebarPanel.recent, IconsaxPlusBroken.clock),
           const SizedBox(width: 6),
@@ -101,6 +101,9 @@ class _TabsRow extends StatelessWidget {
             icon: IconsaxPlusBroken.more,
             onTap: () => _showMore(context, onClose),
           ),
+          // Symbols sits LAST in the rail, after the more icon
+          const SizedBox(width: 6),
+          b(SidebarPanel.outline, IconsaxPlusBroken.hierarchy_2),
         ],
       ),
     );
@@ -237,10 +240,14 @@ class _FilesPanel extends StatelessWidget {
                   ),
                 ),
               ),
+              // The folder icon opens the FILE MANAGER — the same one
+              // the workspace drawer's more-sheet opens: clipboard-aware,
+              // paste bar included. The folder PICKER (a different screen
+              // with only Cancel/Select) is not it.
               _HeaderIcon(
-                IconsaxPlusBroken.folder_open,
-                'Open folder',
-                () => openFolderFlow(context),
+                IconsaxPlusBroken.folder_favorite,
+                'File manager',
+                () => openFileManager(context),
               ),
               _HeaderIcon(
                 IconsaxPlusBroken.more,

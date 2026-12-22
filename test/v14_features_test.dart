@@ -56,7 +56,7 @@ void main() {
         .whereType<File>()
         .where((f) => f.path.endsWith('.json'))
         .toList();
-    expect(files, hasLength(12)); // 5 originals + 7 new
+    expect(files, hasLength(13)); // 5 originals + 7 new + Graphite
     final ids = <String>{};
     for (final f in files) {
       final t = (jsonDecode(f.readAsStringSync()) as Map)
@@ -93,6 +93,7 @@ void main() {
         'gruvbox',
         'solarized',
         'catppuccin',
+        'graphite',
       ]),
     );
   });

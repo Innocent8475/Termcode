@@ -44,6 +44,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        TransferProgressNotifier.appContext = applicationContext
 
         // Small env shim: tells Dart where the APK's native libraries were
         // extracted to (proot and its loader run from there) and which ABI
@@ -110,6 +111,31 @@ class MainActivity : FlutterActivity() {
                         result.success(WakelockHolder.isHeld)
                     }
                     "isWakelockHeld" -> result.success(WakelockHolder.isHeld)
+                    else -> result.notImplemented()
+                }
+            }
+
+        // Cross-storage copy progress: an ongoing notification with a REAL
+        // progress bar (setProgress), removed when the transfer ends or
+        // fails. The Dart side (TransferProgress) owns begin/update/end.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "termcode/progress")
+            .setMethodCallHandler { call, result ->
+                val id = (call.arguments as? Map<*, *>)?.get("id") as? Int ?: 0
+                when (call.method) {
+                    "begin" -> {
+                        TransferProgressNotifier.begin(id, this)
+                        result.success(true)
+                    }
+                    "update" -> {
+                        val done = (call.arguments as? Map<*, *>)?.get("done") as? Int ?: 0
+                        val total = (call.arguments as? Map<*, *>)?.get("total") as? Int ?: 0
+                        TransferProgressNotifier.update(id, done, total)
+                        result.success(true)
+                    }
+                    "end" -> {
+                        TransferProgressNotifier.end(id)
+                        result.success(true)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -344,6 +370,87 @@ class TermKeepAliveService : Service() {
             instance?.startForegroundCompat()
         }
     }
+}
+
+/// Copy progress notifications: one ongoing notification per transfer,
+/// with the exact byte progress as a REAL bar (setProgress max=total),
+/// removed by `end` — also on failure, so a broken copy never leaves a
+/// stuck "copying…" behind. A different notification id per transfer
+/// (NOTIFICATION_ID_BASE + transfer id) so two copies can run side by
+/// side. The notifications are NOT ongoing-flagged (swipeable) — the
+/// transfer keeps running regardless; they are pure status.
+object TransferProgressNotifier {
+    private const val CHANNEL_ID = "termcode_progress"
+    private const val NOTIFICATION_ID_BASE = 500
+
+    private fun ensureChannel(context: Context) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "File transfers", NotificationManager.IMPORTANCE_LOW)
+                    .apply { setShowBadge(false) }
+            )
+        }
+    }
+
+    private fun notify(context: Context, id: Int, builder: Notification.Builder) {
+        ensureChannel(context)
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.notify(NOTIFICATION_ID_BASE + id, builder.build())
+    }
+
+    fun begin(id: Int, context: Context) {
+        val b = baseBuilder(context)
+            .setContentTitle("Copying files…")
+            .setContentText("Measuring the transfer")
+            .setProgress(0, 0, true) // indeterminate until measured
+        notify(context, id, b)
+    }
+
+    fun update(id: Int, done: Int, total: Int) {
+        // no context here: use the service's own; MainActivity is alive
+        // whenever Dart is, so the app context is a safe fallback
+        val context = appContext ?: return
+        val b = baseBuilder(context)
+            .setContentTitle("Copying files…")
+        if (total <= 0) {
+            b.setContentText("Copying…").setProgress(0, 0, true)
+        } else {
+            // clamp: a dir's size can shift under the measure (rare, but a
+            // >100% bar looks broken)
+            val d = done.coerceIn(0, total)
+            b.setContentText("${human(d)} of ${human(total)}")
+                .setProgress(total, d, false)
+        }
+        notify(context, id, b)
+    }
+
+    fun end(id: Int) {
+        val context = appContext ?: return
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(NOTIFICATION_ID_BASE + id)
+    }
+
+    private fun baseBuilder(context: Context): Notification.Builder =
+        if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(context, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(context)
+        }
+
+    private fun human(bytes: Int): String =
+        if (bytes >= 1048576) {
+            String.format("%.1f MB", bytes / 1048576.0)
+        } else if (bytes >= 1024) {
+            String.format("%d KB", bytes / 1024)
+        } else {
+            "$bytes B"
+        }
+
+    /// The application context, set once from MainActivity — the notifier
+    /// outlives no activity and this is process-wide anyway.
+    @Volatile var appContext: Context? = null
 }
 
 /// The Android 11+ / legacy storage permission flow for "Internal storage".

@@ -9,11 +9,6 @@ analyzer:
     - packages/**
     # Dev-only CLI checks (scripts/) print to stdout by design.
     - scripts/**
-    - ios/**
-    - web/**
-    - windows/**
-    - macos/**
-    - linux/**
 include: package:flutter_lints/flutter.yaml
 
 linter:

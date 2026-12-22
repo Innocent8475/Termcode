@@ -1,7 +1,7 @@
 name: termcode
 description: A mobile code editor for Android storage, FTP, SFTP and Ubuntu.
 publish_to: none
-version: 0.9.6+19
+version: 0.9.8+21
 
 environment:
   sdk: ^3.13.0
@@ -51,6 +51,7 @@ flutter:
     - assets/config/
     - assets/themes/
     - assets/changelog.md
+    - assets/licenses.json
 
   fonts:
     # UI font (Cabinet Grotesk, the one face of the app).

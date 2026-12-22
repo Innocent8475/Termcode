@@ -32,8 +32,21 @@ import '../theme/app_theme.dart';
 import '../utils/color_swatch_span.dart';
 import '../utils/paths.dart';
 import 'settings.dart';
+import 'code_scroll_registry.dart';
+import '../main.dart' show navigatorKey;
 
 enum SidebarPanel { files, search, outline, recent, git }
+
+/// Per-file navigation state (the "come back to where you were" fix):
+/// last cursor + the scroll offset in lines, saved on every switch away
+/// and restored on return — in-session and across restarts.
+class TabNav {
+  int line = 0;
+  int col = 0;
+  double scroll = 0; // first visible line, in line units
+  TabNav();
+  TabNav.of(this.line, this.col, this.scroll);
+}
 
 class EditorTab {
   EditorTab(this.path, this.controller, this.savedText) : viewer = null;
@@ -47,6 +60,10 @@ class EditorTab {
 
   /// null for code tabs, 'image' or 'video' for media tabs.
   final String? viewer;
+
+  /// Where the user was in this file (cursor + scroll), restored on
+  /// return — per file, independent of the active tab.
+  TabNav nav = TabNav();
   final CodeLineEditingController controller;
   String savedText;
   bool dirty = false;
@@ -203,6 +220,9 @@ class AppState extends ChangeNotifier {
   }
 
   void selectTheme(AppThemeDef t) {
+    // a deliberate pick pins the stored ids: later default migrations
+    // (v23: Nord → AMOLED) must not flip an explicit choice back
+    settings.set('themeTouched', true);
     settings.set('themeId', t.id);
     settings.set(
       t.brightness == Brightness.dark ? 'darkThemeId' : 'lightThemeId',
@@ -216,7 +236,10 @@ class AppState extends ChangeNotifier {
 
   /// Opens the app's config folder as the project and the config.json in
   /// the editor: saving it writes the file, and the app applies it live on
-  /// every save (Settings > About > Edit config.json).
+  /// every save (Settings > App > Edit config.json). The editor is the
+  /// workspace root: every page stacked on top of it (settings, sheets)
+  /// is closed first — the config editor must actually be IN FRONT, not
+  /// behind a settings page.
   Future<void> openConfigInEditor() async {
     if (!AppPaths.available) return;
     final cfgDir = LocalFileService(
@@ -226,6 +249,7 @@ class AppState extends ChangeNotifier {
     );
     await openProject(cfgDir, AppPaths.configDir);
     await openFile(appConfigPath, preview: false);
+    navigatorKey.currentState?.popUntil((r) => r.isFirst);
   }
 
   /// Puts the bundled default config back (a copy is re-created on next
@@ -317,7 +341,7 @@ class AppState extends ChangeNotifier {
         kind: SourceKind.ubuntu,
         label: 'Ubuntu',
         subtitle: ubuntu.ready
-            ? 'Your phone files at ~/storage, the whole system included'
+            ? 'Your Ubuntu home (/home/dev), the whole system included'
             : 'Not installed — open the terminal to set it up',
       ),
     ] else
@@ -454,6 +478,8 @@ class AppState extends ChangeNotifier {
   bool get hasProject => fs != null && root != null;
 
   Future<void> openProject(FileService service, String path) async {
+    _rememberNav();
+    _saveWorkspace(); // the outgoing workspace keeps its tab state
     for (final t in tabs) {
       t.dispose();
     }
@@ -474,9 +500,99 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     refreshGitBadge();
     await loadDir(path);
+    // this workspace had tabs open before: bring them back EXACTLY as
+    // they were left — per-folder tab state, independent of each other
+    await _restoreWorkspaceTabs();
+  }
+
+  /// The prefs key of a workspace's saved tab state.
+  String _wsKey(String fsId, String root) => 'ws:$fsId|$root';
+
+  /// Saves the current workspace's tab list under its own key: every
+  /// folder keeps its open tabs, cursors and scroll positions, so
+  /// switching folders and coming back loses nothing.
+  void _saveWorkspace() {
+    if (fs == null || root == null) return;
+    final w = _workspaceJson();
+    if (w['t'] == null && w['m'] == null) {
+      prefs.remove(_wsKey(fs!.id, root!));
+    } else {
+      prefs.setString(_wsKey(fs!.id, root!), jsonEncode(w));
+    }
+  }
+
+  /// The workspace tab descriptor: files with cursors + nav + dirty
+  /// buffers, media paths, the active index.
+  Map<String, dynamic> _workspaceJson() {
+    final files = [
+      for (final t in tabs.where((t) => !t.preview && !t.isMedia))
+        {
+          'p': t.path,
+          'c': _cursorOf(t),
+          'n': [t.nav.line, t.nav.col, t.nav.scroll],
+          if (t.dirty) 'd': t.controller.text,
+        },
+    ];
+    final media = [
+      for (final t in tabs.where((t) => !t.preview && t.isMedia)) t.path,
+    ];
+    return {
+      'a': activeIndex,
+      if (files.isNotEmpty) 't': files,
+      if (media.isNotEmpty) 'm': media,
+    };
+  }
+
+  /// Re-opens this workspace's saved tabs (nothing when it never had any,
+  /// or when remember-files is off).
+  Future<void> _restoreWorkspaceTabs() async {
+    if (fs == null || root == null) return;
+    if (!settings.b('rememberFiles')) return;
+    final raw = prefs.getString(_wsKey(fs!.id, root!));
+    if (raw == null) return;
+    try {
+      final j = jsonDecode(raw) as Map;
+      final files = ((j['t'] as List?) ?? const []).whereType<Map>().toList();
+      for (final t in files) {
+        final p = t['p'] as String;
+        try {
+          final tab = await openFile(p, preview: false);
+          final stashed = _takeStashed(p);
+          if (stashed != null) {
+            tab.controller.text = stashed;
+            tab.savedText = await _readOr(stashed, p);
+            tab.dirty = true;
+            _onEdited(tab);
+          }
+          final c = (t['c'] as String?)?.split(':');
+          if (c != null && c.length == 2) {
+            tab.controller.selection = CodeLineSelection.collapsed(
+              index: int.tryParse(c[0]) ?? 0,
+              offset: int.tryParse(c[1]) ?? 0,
+            );
+          }
+          final n = (t['n'] as List?) ?? const [];
+          if (n.length >= 3) {
+            tab.nav = TabNav.of(
+              (n[0] as num?)?.toInt() ?? 0,
+              (n[1] as num?)?.toInt() ?? 0,
+              (n[2] as num?)?.toDouble() ?? 0,
+            );
+          }
+        } catch (_) {}
+      }
+      for (final p in ((j['m'] as List?) ?? const []).whereType<String>()) {
+        try {
+          await openFile(p, preview: false);
+        } catch (_) {}
+      }
+      final a = (j['a'] as num?)?.toInt() ?? -1;
+      if (a >= 0 && a < tabs.length) setActive(a);
+    } catch (_) {}
   }
 
   Future<void> closeProject() async {
+    _saveWorkspace(); // closed on purpose: its tabs come back on reopen
     for (final t in tabs) {
       t.dispose();
     }
@@ -507,7 +623,10 @@ class AppState extends ChangeNotifier {
   Future<void> loadDir(String dir, {bool force = false}) async {
     final f = fs;
     if (f == null) return;
-    if (!force && _dirs.containsKey(dir)) return;
+    // Remote listings are ALWAYS live: a cached FTP folder is a lie — a
+    // dropped connection must surface its error, not a stale tree.
+    final live = f is FtpFileService || f is SftpFileService;
+    if (!force && !live && _dirs.containsKey(dir)) return;
     loadingDirs.add(dir);
     dirErrors.remove(dir);
     notifyListeners();
@@ -643,7 +762,9 @@ class AppState extends ChangeNotifier {
     } else {
       // re-opening an open file is deliberate: the tab stays
       tabs[i].preview = false;
+      _restoreNavWhenShown(tabs[i]);
     }
+    _rememberNav(); // the file left behind keeps its position
     activeIndex = i;
     showTermTab = false; // opening a file shows the file, not the terminal
     final tab = tabs[i];
@@ -712,11 +833,54 @@ class AppState extends ChangeNotifier {
     // tapping the already-active file tab while the terminal is on screen
     // switches back to the file — the early return would trap the view
     if (i == activeIndex && !showTermTab) return;
+    _rememberNav(); // leaving this file: keep where the user was
     activeIndex = i;
     showTermTab = false; // tapping a file tab leaves the terminal view
     _saveSession();
     notifyListeners();
   }
+
+  /// Applies a tab's saved navigation after its editor mounts: cursor
+  /// to its line, scroll to the first visible line it had. Post-frame
+  /// because the editor's scroll controller only exists once built.
+  void _restoreNavWhenShown(EditorTab tab) {
+    if (tab.isMedia) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!tabs.contains(tab)) return;
+      final sel = tab.controller.selection;
+      final collapsed = sel.baseIndex == sel.extentIndex &&
+          sel.base.offset == sel.extent.offset;
+      // only move the cursor when it still sits at the file start (a
+      // stale default): an explicit selection (find, go-to-line, tap)
+      // must win over the remembered nav
+      final untouched = collapsed && sel.baseIndex == 0 && sel.base.offset == 0;
+      final nav = tab.nav;
+      if (untouched && (nav.line > 0 || nav.col > 0)) {
+        tab.controller.selection = CodeLineSelection.collapsed(
+          index: nav.line,
+          offset: nav.col,
+        );
+      }
+      final sc = CodeScroll.of(tab.path);
+      if (sc != null && sc.hasClients && nav.scroll > 0) {
+        final max = sc.position.maxScrollExtent;
+        if (max > 0) sc.position.jumpTo(nav.scroll.clamp(0, max));
+      }
+    });
+  }
+
+  /// Snapshots the active tab's cursor + scroll into [EditorTab.nav] —
+  /// called whenever the active file changes or the session saves.
+  void _rememberNav() {
+    final a = active;
+    if (a == null || a.isMedia) return;
+    final sel = a.controller.selection;
+    a.nav.line = sel.baseIndex;
+    a.nav.col = sel.base.offset;
+    final sc = CodeScroll.of(a.path);
+    if (sc != null && sc.hasClients) a.nav.scroll = sc.offset;
+  }
+
 
   void closeTab(int i) {
     if (i < 0 || i >= tabs.length) return;
@@ -965,6 +1129,10 @@ class AppState extends ChangeNotifier {
           await refresh(dirName(p));
         }
       }
+    } else if (failed.isEmpty) {
+      // a copy is consumed by pasting: the paste buttons everywhere
+      // (manager bar, tree menus) disappear with it
+      clip = null;
     }
     if (inProject) {
       expanded.add(dir);
@@ -1356,6 +1524,7 @@ class AppState extends ChangeNotifier {
       prefs.remove('session');
       return;
     }
+    _saveWorkspace(); // per-folder tab state stays current with every change
     prefs.setString(
       'session',
       jsonEncode({
@@ -1368,6 +1537,8 @@ class AppState extends ChangeNotifier {
             {
               'p': t.path,
               'c': _cursorOf(t),
+              // where the user was: cursor AND scroll, per file
+              'n': [t.nav.line, t.nav.col, t.nav.scroll],
               // an unsaved buffer survives the app being killed and the
               // workspace being switched: the text rides along with the
               // session, keyed under the file's path
@@ -1480,9 +1651,17 @@ class AppState extends ChangeNotifier {
         final svc = serviceForId(j['s'] as String);
         final r = j['r'] as String;
         if (svc != null && settings.b('rememberFolder')) {
+          // For a remote (FTP/SFTP) last folder, exists() IS the connection
+          // check: alive → the session restores; dead or folder gone → the
+          // empty state, never a stale half-open project.
           if (await svc.exists(r)) {
             await openProject(svc, r);
-            if (settings.b('rememberFiles')) {
+            // openProject just restored this workspace's own tab list
+            // (the v24 per-workspace store). The legacy session file is
+            // the fallback for installs that predate it — re-open its
+            // tabs only when the workspace had none saved.
+            final hadWorkspaceTabs = tabs.isNotEmpty;
+            if (settings.b('rememberFiles') && !hadWorkspaceTabs) {
               // v21 session: full tab descriptors with cursors + buffers
               final files = ((j['t'] as List?) ?? const [])
                   .whereType<Map>()
@@ -1508,6 +1687,16 @@ class AppState extends ChangeNotifier {
                         offset: int.tryParse(c[1]) ?? 0,
                       );
                     }
+                    // the saved nav (cursor + scroll) rides along
+                    final n = (t['n'] as List?) ?? const [];
+                    if (n.length >= 3) {
+                      tab.nav = TabNav.of(
+                        (n[0] as num?)?.toInt() ?? 0,
+                        (n[1] as num?)?.toInt() ?? 0,
+                        (n[2] as num?)?.toDouble() ?? 0,
+                      );
+                    }
+                    _restoreNavWhenShown(tab);
                   } catch (_) {}
                 }
                 // media tabs ride along as plain paths
@@ -1573,6 +1762,7 @@ class AppState extends ChangeNotifier {
   /// snapshots, the open-tab state) synchronously.
   void persistForShutdown() {
     _stashTimer?.cancel();
+    _rememberNav(); // the active file's position survives too
     _stashBuffers();
     _saveSession();
     _saveTermSessions();

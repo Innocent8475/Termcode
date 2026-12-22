@@ -29,6 +29,7 @@ import 'preview_screen.dart';
 import 'settings/settings_home.dart';
 import 'settings/themes_page.dart';
 import 'status_row.dart';
+import '../state/code_scroll_registry.dart';
 import 'terminal_drawer.dart';
 
 class EditorView extends StatelessWidget {
@@ -624,18 +625,38 @@ class _CodeArea extends StatefulWidget {
 
 class _CodeAreaState extends State<_CodeArea> {
   late final CodeFindController _find;
+  final CodeScrollController _scroll = CodeScrollController();
+  VoidCallback? _unbind;
 
   @override
   void initState() {
     super.initState();
     _find = CodeFindController(widget.tab.controller);
     widget.tab.find = _find;
+    // the live scroller registers under the tab's path: AppState reads
+    // it to remember/restore where the user was in this file
+    _unbind = CodeScroll.bind(widget.tab.path, _scroll.verticalScroller);
+    _restoreScrollAfterFrame();
+  }
+
+  void _restoreScrollAfterFrame() {
+    final nav = widget.tab.nav;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final sc = _scroll.verticalScroller;
+      if (sc.hasClients && nav.scroll > 0) {
+        final max = sc.position.maxScrollExtent;
+        if (max > 0) sc.position.jumpTo(nav.scroll.clamp(0, max));
+      }
+    });
   }
 
   @override
   void dispose() {
     widget.tab.find = null;
     _find.dispose();
+    _unbind?.call();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -651,6 +672,7 @@ class _CodeAreaState extends State<_CodeArea> {
     final indentGuides = st.b('indentGuides');
     final editor = CodeEditor(
       controller: tab.controller,
+      scrollController: _scroll,
       findController: _find,
       // find & replace lives as a popup dialog (findFlow); the built-in bar
       // above the code stays hidden

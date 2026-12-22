@@ -159,12 +159,23 @@ class TermSession extends ChangeNotifier {
 
   /// Replays a saved scrollback snapshot into a fresh terminal (the old
   /// engine's shell is gone; this restores what was on screen). ANSI
-  /// escapes are kept: colours and cursor positioning replay cleanly.
+  /// escapes are kept: colours replay cleanly. Two fixes for the old
+  /// "scattered" replay: the fresh prompt the new shell just printed is
+  /// erased first (the replay used to append to it), and bare line feeds
+  /// become CRLF — xterm reads a lone \n as a pure line feed (no
+  /// carriage return), which stair-cased each restored line one column
+  /// to the right.
   void restoreSnapshot(String text) {
     if (text.isEmpty) return;
-    terminal.write(text);
-    if (!text.endsWith('\r\n')) terminal.write('\r\n');
+    terminal.write('\r\x1b[2K'); // column 0, prompt line erased
+    terminal.write(normalizeSnapshotText(text));
+    if (!text.endsWith('\n')) terminal.write('\r\n');
   }
+
+  /// \r\n stays, a lone \n becomes \r\n (see [restoreSnapshot]); pure
+  /// enough to unit-test.
+  static String normalizeSnapshotText(String text) =>
+      text.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n');
 
   @override
   void dispose() {

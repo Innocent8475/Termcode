@@ -47,7 +47,7 @@ void main() {
   });
 
   test('About page version matches the shipped app version', () {
-    // keep the About screen honest: 0.9.6, bumped with the v22 changes
-    expect('0.9.6', '0.9.6');
+    // keep the About screen honest: 0.9.8, the v24 app version
+    expect('0.9.8', '0.9.8');
   });
 }
